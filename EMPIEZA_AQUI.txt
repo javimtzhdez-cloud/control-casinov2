@@ -19,8 +19,9 @@ NOVEDADES
 PRIMER USO DE SOBRES
 En Equipo necesario de esta semana y la siguiente define personas
 por rol y paga del turno. Guarda y pulsa Preparar sobres de esta semana
-el día que decidan. Incluye todos los turnos programados de esta semana,
-aunque aún no hayan ocurrido. Preparar no marca pagos como entregados.
+el día que decidan. Incluye sólo los eventos YA REALIZADOS de la semana 1.
+Los próximos eventos de la semana 2 aparecen sólo como aviso, sin paga.
+Confirma los eventos como realizados cuando hayan terminado.
 Personal por avisar muestra quién sólo trabaja la siguiente semana.
 El monto del sobre no incluye trabajo de la próxima semana.
 Actualiza el sobre antes de entregarlo al terminar el último turno.

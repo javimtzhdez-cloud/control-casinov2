@@ -62,11 +62,11 @@ def test_auto_assign_base_and_no_partial_insufficiency():
     with pytest.raises(ValueError): assign_auto(s,e['id'],'Mesero',8,50000)
     assert s==before
 
-def test_advance_reduces_envelope_and_overpay_is_rejected():
+def test_legacy_payments_do_not_change_worked_event_pay_and_overpay_is_rejected():
     s=fixture_state();f=today()+timedelta(days=(4-today().weekday())%7)
     reference=s['events'][0]['startDate'];s['staffPayments'][0]['date']=reference
     row=next(r for r in envelopes(s,reference) if r['person']['id']==s['assignments'][0]['personId'])
-    assert row['amount']==22000
+    assert row['amount']==32000
     s['staffPayments'].append({'id':uid(),'assignmentId':s['assignments'][0]['id'],'date':str(today()),'amount':40001,'method':'Efectivo'})
     with pytest.raises(ValueError,match='supera'):validate(s)
 
@@ -132,10 +132,10 @@ def weekly_fixture():
     s['staffPayments']=[dict(id=uid(),assignmentId=s['assignments'][1]['id'],date='2026-11-18',amount=12500,method='Efectivo')]
     return validate(s)
 
-def test_weekly_envelope_projects_all_current_week_and_all_next_week():
+def test_weekly_envelope_pays_only_completed_week_one_and_lists_week_two():
     s=weekly_fixture();row=envelopes(s,'2026-11-19')[0]
-    assert row['amount']==87500
-    assert [j['event']['startDate'] for j in row['jobs']]==['2026-11-17','2026-11-20']
+    assert row['amount']==32000
+    assert [j['event']['startDate'] for j in row['jobs']]==['2026-11-17']
     assert [e['startDate'] for e in row['upcoming']]==['2026-11-24']
     assert row['delivery']=='2026-11-21'
 
@@ -157,7 +157,7 @@ def test_weekly_preparation_rolls_back_if_second_event_lacks_staff():
 
 def test_archived_people_keep_balances_and_are_not_auto_assigned():
     s=weekly_fixture();s['personnel'][0]['active']=False
-    assert envelopes(validate(s),'2026-11-19')[0]['amount']==87500
+    assert envelopes(validate(s),'2026-11-19')[0]['amount']==32000
     s['assignments']=s['assignments'][:2]
     with pytest.raises(ValueError,match='Faltan'):assign_auto(s,s['events'][3]['id'],'Mesero',1,50000)
     s['personnel']=[]
@@ -198,21 +198,21 @@ def test_casino_handoff_uses_last_shift_not_base_and_no_duplicate_envelope():
     assert [g['name'] for g in groups]==CASINOS
     rows=[(g['id'],r) for g in groups for r in g['envelopes'] if r['person']['id']=='ana']
     assert len(rows)==1 and rows[0][0]==2
-    row=rows[0][1];assert row['amount']==82500 and row['masters']==['Maestro Sophia']
+    row=rows[0][1];assert row['amount']==64000 and row['masters']==['Maestro Sophia']
     assert row['upcoming'][0]['startDate']=='2026-11-24'
 
 
-def test_casino_lists_omit_paid_people_and_next_week_only_workers():
+def test_casino_lists_only_include_people_with_worked_week_one_events():
     s=weekly_fixture();job=s['assignments'][1]
     s['staffPayments'].append(dict(id=uid(),assignmentId=job['id'],date='2026-11-19',amount=37500,method='Efectivo'))
     groups=envelope_groups(validate(s),'2026-11-19')
     assert len(groups)==4
-    assert sum(r['amount'] for g in groups for r in g['envelopes'])==50000
+    assert sum(r['amount'] for g in groups for r in g['envelopes'])==32000
     assert any(g['events'] for g in groups)
     assert not any(g['events'] for g in envelope_groups(empty_state(),'2026-11-19'))
 
 
-def test_prepare_button_on_tuesday_projects_weekend_and_compares_next_week():
+def test_prepare_button_on_tuesday_does_not_pay_scheduled_weekend_work():
     s=empty_state();s['personnel']=[dict(id='ana',name='Ana',role='Mesero',casino='Esmeralda'),dict(id='beto',name='Beto',role='DJ',casino='Sophia')]
     for day,role,cid in [('2026-11-20','Mesero',1),('2026-11-21','Mesero',1),('2026-11-27','Mesero',1),('2026-11-28','DJ',2)]:
         e=event_on(day,casino=cid);e['staffing']=[dict(role=role,count=1,payCents=50000)];s['events'].append(e)
@@ -222,17 +222,21 @@ def test_prepare_button_on_tuesday_projects_weekend_and_compares_next_week():
     assert s==before and len(prepared['assignments'])==37
     assert prepared['staffPayments']==[] and not any(e['completed'] for e in prepared['events'])
     ana=next(r for r in envelopes(prepared,'2026-11-17') if r['person']['id']=='ana')
-    assert ana['amount']==64000 and len(ana['jobs'])==2 and len(ana['upcoming'])==2
+    assert ana['amount']==0 and len(ana['jobs'])==0 and len(ana['upcoming'])==2
     assert ana['deliveryEvent']['startDate']=='2026-11-21'
     assert [r['person']['id'] for r in weekly_notices(prepared,'2026-11-17')]==['beto']
     assert prepare_envelopes(prepared,'2026-11-17')==prepared
-    assert sum(len(g['envelopes']) for g in envelope_groups(prepared,'2026-11-17'))==9
+    assert sum(len(g['envelopes']) for g in envelope_groups(prepared,'2026-11-17'))==0
+    for event in prepared['events']:
+        if event['startDate'] in ['2026-11-20','2026-11-21']:event['completed']=True
+    ana=next(r for r in envelopes(prepared,'2026-11-21') if r['person']['id']=='ana')
+    assert ana['amount']==64000 and ana['eventCount']==2
 
 
 def test_prepare_button_keeps_name_only_when_no_next_week_work():
     s=weekly_fixture();s['assignments']=[a for a in s['assignments'] if a['eventId']!=s['events'][3]['id']]
     row=next(r for g in envelope_groups(s,'2026-11-17') for r in g['envelopes'])
-    assert row['upcoming']==[] and row['amount']==100000
+    assert row['upcoming']==[] and row['amount']==32000
 
 
 def test_rotation_ignores_history_older_than_two_weeks():
@@ -335,18 +339,20 @@ def test_fixed_rates_for_every_role_and_garrotero_is_supported():
     assert {a['role'] for a in prepared['assignments']}==set(ROLES)
     for shift in prepared['assignments']:assert shift['payCents']==PAY_RATES[shift['role']]
     assert sum(a['payCents'] for a in prepared['assignments'])==374000
+    assert all(row['eventCount']==0 for row in envelopes(prepared,'2026-11-27'))
+    prepared['events'][0]['completed']=True
     assert all(row['eventCount']==1 for row in envelopes(prepared,'2026-11-27'))
 
 
-def test_current_envelope_reprices_two_events_and_deducts_advance_without_rewriting_older_weeks():
+def test_worked_week_one_amount_ignores_legacy_advances_and_preserves_history():
     s=weekly_fixture();add_fixed_team(s)
     for event in s['events']:event['details']['personas']='20'
     payments=deepcopy(s['staffPayments'])
     old_turn=deepcopy(s['assignments'][0])
     prepared=prepare_envelopes(s,'2026-11-19')
     row=next(r for r in envelopes(prepared,'2026-11-19') if r['person']['id']=='ana')
-    assert row['amount']==51500 and row['eventCount']==2
-    assert [j['assignment']['payCents'] for j in row['jobs']]==[32000,32000]
+    assert row['amount']==32000 and row['eventCount']==1
+    assert [j['earnedCents'] for j in row['jobs']]==[32000]
     assert prepared['staffPayments']==payments
     assert prepared['assignments'][0]==old_turn
     assert prepare_envelopes(prepared,'2026-11-19')==prepared
@@ -364,10 +370,41 @@ def test_new_rates_preserve_already_delivered_payments():
     assert len(prepared['staffPayments'])==2
 
 
-def test_rate_change_cannot_silently_drop_an_advance_above_the_new_rate():
+def test_worksheet_leaves_legacy_staff_payment_records_unchanged():
     s=weekly_fixture();add_fixed_team(s)
     for event in s['events']:event['details']['personas']='20'
     s['staffPayments'][0]['amount']=40000
     before=deepcopy(s)
-    with pytest.raises(ValueError,match='supera la tarifa nueva'):prepare_envelopes(s,'2026-11-19')
+    prepared=prepare_envelopes(s,'2026-11-19')
+    assert prepared['staffPayments']==before['staffPayments']
+    assert next(r for r in envelopes(prepared,'2026-11-19') if r['person']['id']=='ana')['amount']==32000
     assert s==before
+
+
+def real_envelope_example():
+    s=empty_state();s['personnel']=[dict(id='javi',name='Javi',role='Mesero',casino='Esmeralda')]
+    for day,casino,done in [('2026-11-07',4,True),('2026-11-14',2,True),('2026-11-15',2,True),('2026-11-21',3,False),('2026-11-22',3,False)]:
+        e=event_on(day,casino=casino);e['details']=dict(personas='20',precioPersona='250');e['completed']=done;s['events'].append(e)
+        s['assignments'].append(dict(id=uid(),personId='javi',eventId=e['id'],payCents=32000))
+    return validate(s)
+
+
+def test_user_example_week_one_pays_640_and_week_two_is_only_instructions():
+    s=real_envelope_example();row=envelopes(s,'2026-11-15')[0]
+    assert row['amount']==64000 and row['eventCount']==2
+    assert [j['event']['startDate'] for j in row['jobs']]==['2026-11-14','2026-11-15']
+    assert [(e['startDate'],e['casinoId']) for e in row['upcoming']]==[('2026-11-21',3),('2026-11-22',3)]
+    assert row['deliveryCasinoId']==2
+    for event in s['events']:
+        if event['startDate'] in ['2026-11-21','2026-11-22']:event['completed']=True
+    next_week=envelopes(validate(s),'2026-11-22')[0]
+    assert next_week['amount']==64000 and next_week['eventCount']==2
+    assert next_week['deliveryCasinoId']==3 and next_week['upcoming']==[]
+
+
+def test_clients_deposits_and_settlements_never_change_staff_envelope():
+    s=real_envelope_example();before=envelopes(s,'2026-11-15')[0]['amount']
+    first=s['events'][1];second=s['events'][2]
+    first['payments']=[dict(id=uid(),date='2026-11-14',concept='Apartado',amount=100000,method='Transferencia',note='Pago del cliente')]
+    second['payments']=[dict(id=uid(),date='2026-11-15',concept='Liquidación',amount=500000,method='Efectivo',note='Pago del cliente')]
+    assert envelopes(validate(s),'2026-11-15')[0]['amount']==before==64000

@@ -83,7 +83,7 @@ En los guardados debe aparecer **Guardado** en la cabecera. Si aparece un confli
 - Registra el apartado y abonos desde Pagos. Luego, en Evento, pulsa **Descargar contrato PDF** y el enlace de descarga preparado.
 - El PDF contiene inicio y fin con sus fechas, tipo, salón, asistentes, menú, mobiliario, precio y extras, apartado, saldo, condiciones y firmas. Usa exclusivamente los datos confirmados en el servidor.
 - Es un **borrador para revisar y completar**. Marca los datos faltantes, calendario de pagos, condiciones de cancelación y datos fiscales. No presenta un registro Profeco inventado ni impone pérdida automática del apartado. Antes de usarlo con clientes deben completarse los datos y revisarse el contenido y registro aplicable.
-- En esta misma sección está **Confirmar evento realizado**, disponible cuando ha terminado. Confirmar la realización es independiente de preparar sobres y registrar la entrega del dinero.
+- En esta misma sección está **Confirmar evento realizado**, disponible cuando ha terminado. Confirma el evento al terminar: sólo los eventos realizados se incluyen en el dinero del sobre.
 
 ### 6. Sobres y asignación semanal automática
 
@@ -97,15 +97,14 @@ En los guardados debe aparecer **Guardado** en la cabecera. Si aparece un confli
 - Esmeralda, Sophia y Regina priorizan personal habitual. Anakai prioriza trabajadores de otros salones con menos turnos allí durante los últimos 14 días. Entre personas con la misma prioridad se favorece a quien tenga menos trabajo reciente. Los datos antiguos no influyen en la rotación; este cambio no borra registros ni pagos. Se evita asignar una persona dos veces el mismo día y se detectan cruces de madrugada.
 - Si falta personal para algún puesto obligatorio o ni atendiendo tres mesas por mesero se cubre el servicio, se rechaza el acomodo semanal completo sin guardar cambios parciales. Agrega personal o corrige cantidades antes de repetir.
 - Puedes corregir cantidades y paga de la próxima semana. Los turnos con anticipos no se eliminan ni pueden quedar con paga inferior a lo entregado. No se cambian los turnos de semanas anteriores.
-- Sobres muestra cuatro listas desplegables: **Esmeralda, Sophia, Anakai y Regina**. Cada una contiene los sobres con dinero pendiente que se entregarán en ese casino.
+- Sobres muestra cuatro listas desplegables: **Esmeralda, Sophia, Anakai y Regina**. Cada una contiene los sobres del personal que ya trabajó en la semana 1 y los recibirá en ese casino.
 - Un empleado aparece una sola vez, en el casino de su **último turno asignado de esta semana**, aunque trabaje en varios salones. No se usa su casino habitual ni el de sus eventos futuros para decidir la entrega.
-- La fila muestra únicamente nombre, próximos eventos con fecha, horario y casino, cantidad de eventos que cubre el pago y monto del sobre. El importe suma los turnos programados de esta semana y descuenta anticipos y pagos; el número de eventos cuenta los turnos que conservan saldo en ese sobre.
+- La fila muestra únicamente nombre, próximos eventos con fecha, horario y casino, cantidad de eventos que cubre el pago y monto del sobre. El importe suma únicamente los eventos confirmados como realizados de esta semana a la tarifa de su rol; el número de eventos indica cuántos trabajos cubre ese pago. Los eventos de la siguiente semana son sólo avisos y no se suman al dinero.
 - Los hermanos escriben a mano **sólo el nombre y los próximos eventos** en el sobre, preparan el dinero y lo entregan al maestro de ceremonias para que lo reparta. El importe se consulta en pantalla; ya no se ofrece imprimir etiquetas en esta sección.
-- En **Personal → Registrar entrega de sobres** se registra el pago cuando el empleado recibe el dinero. Pasar físicamente los sobres al maestro no marca los salarios como pagados.
-- Una persona con turnos esta semana conserva su fila incluso si ya se pagó todo; en ese caso muestra $0 pendiente y no se ofrece un nuevo registro de entrega en Personal. Un casino sin eventos o sin sobres pendientes conserva su lista y muestra la indicación correspondiente.
-- Si preparas los sobres el martes, se incluyen las pagas programadas del viernes, sábado y domingo de esa misma semana aunque no se hayan realizado todavía. Es un importe previsto; vuelve a preparar si cambian los eventos. Preparar no marca turnos como realizados ni dinero como entregado.
+- La lista incluye sólo personas con al menos un evento ya trabajado en esta semana. Quienes todavía no trabajan no generan un sobre de pago. Los cuatro casinos conservan su apartado aunque estén vacíos.
+- El botón se puede pulsar cualquier día, pero no adelanta salarios: si aún faltan eventos de la semana 1 por trabajar, sus pagas no se incluyen hasta confirmar que se realizaron. El sobre completo se entrega en el último turno de la semana 1. Preparar no cambia el estado de realización de los eventos.
 - Si alguien sólo trabaja la próxima semana aparece en **Personal → Personal por avisar**, con sus turnos para que Omar le envíe un mensaje manualmente. No se envían mensajes automáticamente. Si un empleado no trabaja la próxima semana, el espacio de próximos eventos del sobre queda en blanco.
-- Se quitó el apartado de saldos anteriores de la interfaz. Sus registros no se borran: se conservan en la base y en el respaldo. Sobres contiene solamente las cuatro listas y el botón de preparación; la configuración, avisos y registro de entregas se consultan en Personal.
+- Se quitó el apartado de saldos anteriores de la interfaz. Sus registros no se borran: se conservan en la base y en el respaldo. Sobres contiene solamente las cuatro listas y el botón de preparación; la configuración y avisos se consultan en Personal. Se quitó también el formulario de entregas del personal: Sobres es una lista para preparar el dinero, no una lista de deudas.
 
 ### Tarifas por persona y evento
 
@@ -121,7 +120,9 @@ En los guardados debe aparecer **Guardado** en la cabecera. Si aparece un confli
 | Barra | $350 |
 | Poli | $300 |
 
-Pulsa **Preparar sobres de esta semana** para recalcular las asignaciones pendientes con estas tarifas. Dos eventos de mesero suman $640 antes de anticipos. Las tarifas indicadas se aplican desde el servidor aunque un formulario envíe otro importe. No se reescriben turnos de semanas anteriores ni pagos ya liquidados. Si un anticipo registrado supera la tarifa nueva, la preparación se detiene para revisar ese turno sin descartar dinero registrado. Garrotero es un rol adicional: su cantidad se configura en Personal; no se inventa una cantidad obligatoria por evento.
+Pulsa **Preparar sobres de esta semana** para actualizar las listas. Dos eventos de mesero ya trabajados en la semana 1 suman **$640**. Si tiene dos eventos programados en la semana 2, aparecen anotados con horarios y casinos, pero no agregan dinero a ese sobre. En el último día de la semana 2 recibirá el pago de esos eventos una vez realizados y, si ya no tiene próximos turnos, el espacio de avisos queda vacío.
+
+Los apartados, abonos y liquidaciones del cliente pertenecen exclusivamente al contrato del evento. No intervienen en el importe de los sobres. Los registros históricos de pagos al personal se conservan en el respaldo por compatibilidad, pero esta lista no calcula saldos ni deduce anticipos. La preparación no reescribe los turnos ya realizados ni sus registros financieros. Garrotero es un rol adicional cuya cantidad se configura en Personal.
 
 ### 7. Borrar un error de captura
 
@@ -190,7 +191,7 @@ npm test
 
 No necesitas Node.js para ejecutar la aplicación en Streamlit: sólo para esa prueba de desarrollo. El workflow incluido ejecuta ambas verificaciones en GitHub Actions. Las pruebas no necesitan ni modifican tu base real de Supabase.
 
-Se verificaron **66 pruebas de Python**, incluido el arranque de Streamlit y la recepción/validación de cambios enviados por el componente. Además se probó el recorrido de interfaz → reglas Python → respuesta: alta, edición y baja, precio, extras, cobro, contrato, asignación semanal, pago de nómina, agrupación de sobres por casino y rechazo de conflictos. Las pruebas de interfaz usan DOM simulado; no sustituyen revisar el enlace desplegado en tu teléfono.
+Se verificaron **68 pruebas de Python**, incluido el arranque de Streamlit y la recepción/validación de cambios enviados por el componente. Además se probó el recorrido de interfaz → reglas Python → respuesta: alta, edición y baja, precio, extras, cobro, contrato, asignación semanal, pago de eventos ya realizados, agrupación de sobres por casino y rechazo de conflictos. Las pruebas de interfaz usan DOM simulado; no sustituyen revisar el enlace desplegado en tu teléfono.
 
 No se ejecutó una conexión a tu proyecto Supabase ni se verificó su estado, permisos o límites. Al activar compartido, prueba con un registro ficticio y recarga desde otro navegador para comprobar esa conexión.
 

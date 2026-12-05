@@ -28,9 +28,9 @@ def make_pdf(envelopes, rows=5, margin_x=11.25, margin_y=36, gap_x=13.5, gap_y=0
     slots=[]
     for e in envelopes:
         header = f"<b>{escape(e['casino'])} · Entrega {e['viernes']}</b><br/><b>{escape(e['nombre'])}</b> · {escape(e['puesto'])}"
-        blocks=[para(f"<b>MONTO A ENTREGAR: {money(e['total'])}</b>"), para('<b>Eventos trabajados · saldo tras anticipos</b>')]
+        blocks=[para(f"<b>MONTO DEL SOBRE: {money(e['total'])}</b>"), para('<b>Eventos ya trabajados de esta semana</b>')]
         for j in e['trabajos']:
-            blocks.append(para(f"{j['fecha']} · {escape(j['casino'])} · {escape(j['nombre'])}<br/>{escape(j['puesto'])}: turno {money(j['pago_centavos'])}; pendiente <b>{money(j['pendiente'])}</b>"))
+            blocks.append(para(f"{j['fecha']} · {escape(j['casino'])} · {escape(j['nombre'])}<br/>{escape(j['puesto'])}: turno {money(j['pago_centavos'])}; pago <b>{money(j['pendiente'])}</b>"))
         if not e['trabajos']: blocks.append(para('Sin pago pendiente en el período.'))
         blocks.append(para('<b>Próximo evento asignado</b>'))
         for j in e['proximos']:
@@ -83,7 +83,7 @@ def envelope_pdf(data, reference=None):
     for row in envelopes(data,reference):
         p=row['person']; next_events=row['upcoming']
         labels.append(dict(nombre=p['name'],puesto=p['role'],casino=p['casino'],viernes=row['delivery'] or 'sin turno esta semana',total=row['amount'],
-          trabajos=[dict(fecha=j['event']['startDate'],casino=CASINOS[j['event']['casinoId']-1],nombre=j['event']['name'],puesto=j['assignment'].get('role',p['role']),pago_centavos=j['assignment']['payCents'],pendiente=j['balance']) for j in row['jobs']],
+          trabajos=[dict(fecha=j['event']['startDate'],casino=CASINOS[j['event']['casinoId']-1],nombre=j['event']['name'],puesto=j['assignment'].get('role',p['role']),pago_centavos=j.get('earnedCents',j['assignment']['payCents']),pendiente=j['balance']) for j in row['jobs']],
           proximos=[dict(fecha=nxt['startDate'],casino=CASINOS[nxt['casinoId']-1],nombre=nxt['name']+' · '+hour_label(nxt['startTime'])+' a '+hour_label(nxt['endTime'])+(' · día siguiente' if nxt['endDate']!=nxt['startDate'] else ''),tipo=nxt['type'],puesto=p['role']) for nxt in next_events]))
     return make_pdf(labels)
 

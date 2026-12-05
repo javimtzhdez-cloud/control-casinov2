@@ -547,7 +547,7 @@ const root=parentElement.querySelector('#calderon-design');
   function mountStaff(){
     const pane=root.querySelector('[data-config-pane=datos]');
     const box=document.createElement('div');box.className='oc-config-note';
-    box.innerHTML='<button type="button" id="oc-download-contract" class="oc-primary oc-small-primary">Descargar contrato PDF</button> <a id="oc-ready-contract" hidden class="oc-text-button">Descargar contrato preparado</a><p class="oc-config-help">El PDF usa la ficha guardada, el menú, mobiliario, total y apartado registrados. Guarda los cambios antes de descargarlo. Incluye condiciones para revisar y completar antes de firmar.</p><button type="button" id="oc-mark-completed" class="oc-text-button">Confirmar evento realizado</button><p class="oc-config-help">Confirma la realización cuando termine el evento. Los sobres pueden prepararse antes con los turnos programados.</p>';
+    box.innerHTML='<button type="button" id="oc-download-contract" class="oc-primary oc-small-primary">Descargar contrato PDF</button> <a id="oc-ready-contract" hidden class="oc-text-button">Descargar contrato preparado</a><p class="oc-config-help">El PDF usa la ficha guardada, el menú, mobiliario, total y apartado registrados. Guarda los cambios antes de descargarlo. Incluye condiciones para revisar y completar antes de firmar.</p><button type="button" id="oc-mark-completed" class="oc-text-button">Confirmar evento realizado</button><p class="oc-config-help">Confirma el evento al terminar para incluir su paga en el sobre de esta semana. Los turnos de la siguiente semana sólo se anotan como aviso.</p>';
     const staffingInfo=document.createElement('p');staffingInfo.id='oc-required-staff';staffingInfo.className='oc-config-help';const guestsField=root.querySelector('#oc-contract').elements.personas;
     function updateStaffingInfo(){const req=requiredStaff({details:{personas:guestsField.value}});staffingInfo.textContent=Number(guestsField.value)>0?'Equipo obligatorio: 1 Baños · 2 Barra · 1 Maestro de ceremonias · 1 Poli · 1 Puerta · 2 Cocina · '+req.Mesero+' meseros para '+req.tables+' mesas de hasta 10 personas. Ningún mesero atenderá más de 3 mesas.':'Captura el número de personas para calcular los meseros. Cada evento requiere además 1 Baños, 2 Barra, 1 Maestro de ceremonias, 1 Poli, 1 Puerta y 2 Cocina.';}
     guestsField.addEventListener('input',updateStaffingInfo);updateStaffingInfo();pane.append(staffingInfo);
@@ -558,8 +558,8 @@ const root=parentElement.querySelector('#calderon-design');
     const week=weekDates();return [...personnel].sort((a,b)=>a.casino.localeCompare(b.casino)||a.name.localeCompare(b.name,'es')).map(person=>{
       const jobs=[],future=[],thisWeek=[];
       assignments.filter(a=>String(a.personId)===String(person.id)).forEach(a=>{
-        const event=eventById(a.eventId),balance=a.payCents-staffPaid(a.id);
-        if(event.startDate>=week.start&&event.startDate<week.next){thisWeek.push(event);if(balance>0)jobs.push({assignment:a,event,balance});}
+        const event=eventById(a.eventId),balance=personnelRates[a.role||person.role]??a.payCents;
+        if(event.startDate>=week.start&&event.startDate<week.next){thisWeek.push(event);if(event.completed)jobs.push({assignment:a,event,balance});}
         if(!event.completed&&event.startDate>=week.next&&event.startDate<week.end)future.push(event);
       });
       future.sort((a,b)=>(a.startDate+'T'+a.startTime).localeCompare(b.startDate+'T'+b.startTime));
@@ -584,7 +584,7 @@ const root=parentElement.querySelector('#calderon-design');
   function renderEnvelopes(){
     const week=weekDates();root.querySelector('#oc-week-range').textContent='Sobres de la semana del '+dateLabel(week.start)+'. Próximos turnos: semana del '+dateLabel(week.next)+'.';
     const host=root.querySelector('#oc-casino-envelopes');const opened=new Set([...host.querySelectorAll('details[data-envelope-casino][open]')].map(d=>d.dataset.envelopeCasino));const first=!host.children.length;host.replaceChildren();
-    const envelopes=envelopeRows().filter(e=>e.deliveryEvent);
+    const envelopes=envelopeRows().filter(e=>e.deliveryEvent&&e.jobs.length);
     states.forEach(state=>{
       const group=envelopes.filter(e=>e.deliveryCasinoId===state.id);const subtotal=group.reduce((sum,e)=>sum+e.amount,0);const section=document.createElement('details');section.className='oc-casino-envelopes';section.dataset.envelopeCasino=String(state.id);section.open=opened.has(String(state.id))||(first&&group.length>0);
       const summary=document.createElement('summary');const name=document.createElement('strong');name.textContent=state.name;const count=document.createElement('span');count.textContent=group.length+' '+(group.length===1?'sobre':'sobres')+' · '+currency(subtotal);summary.append(name,count);section.append(summary);
@@ -599,20 +599,13 @@ const root=parentElement.querySelector('#calderon-design');
       }host.append(section);
     });
     root.querySelector('#oc-envelopes-demo').hidden=true;root.querySelector('#oc-envelopes-count').textContent=envelopes.length+' sobres';root.querySelector('#oc-envelopes-total').textContent='Total de sobres: '+currency(envelopes.reduce((sum,e)=>sum+e.amount,0));root.querySelector('#oc-envelopes-empty').hidden=envelopes.length>0;
-    root.querySelector('#oc-envelopes-note').textContent='Importes de los turnos programados de esta semana, menos anticipos y pagos registrados. Si no tiene próximos eventos, escribe sólo su nombre. Preparar no registra entrega de dinero.';
+    root.querySelector('#oc-envelopes-note').textContent='Se paga únicamente lo ya trabajado en la semana 1. Los eventos de la semana 2 son sólo información para escribir en el sobre y no se suman al dinero. Confirma cada evento como realizado al terminar.';
   }
   function renderStaffTools(){
     renderWeeklyPlans();
     const notices=root.querySelector('#oc-notify-list');notices.replaceChildren();const rows=envelopeRows();const toNotify=rows.filter(e=>!e.deliveryEvent&&e.future.length);root.querySelector('#oc-notify-panel').querySelector('summary').textContent='Personal por avisar · '+toNotify.length+' personas';
     if(!toNotify.length)notices.textContent='No hay personal adicional por avisar.';
     toNotify.forEach(e=>{const row=document.createElement('div');row.className='oc-payment-row';const name=document.createElement('strong');name.textContent=e.person.name;row.append(name);e.future.forEach(n=>{const when=document.createElement('p');when.textContent=n.name+' · '+dateLabel(n.startDate)+' · '+hourLabel(n.startTime)+' — '+hourLabel(n.endTime)+' · '+states[n.casinoId-1].name;row.append(when);});notices.append(row);});
-    const deliveries=root.querySelector('#oc-envelope-delivery');deliveries.replaceChildren();rows.filter(e=>e.deliveryEvent).forEach(e=>{const row=document.createElement('div');row.className='oc-payment-row';const title=document.createElement('span');title.textContent=e.person.name+' · '+currency(e.amount);const b=document.createElement('button');b.type='button';b.className='oc-text-button oc-register-envelope-payment';b.textContent=e.jobs.length?'Registrar entrega':'Sin importe por entregar';b.disabled=!e.jobs.length;b.addEventListener('click',()=>showStaffPayment(e,row));row.append(title,b);deliveries.append(row);});
-    if(!deliveries.children.length)deliveries.textContent='No hay sobres de esta semana para registrar.';
-  }
-  function showStaffPayment(row,cell){
-    cell.querySelector('form')?.remove();const form=document.createElement('form');form.className='oc-booking';
-    form.innerHTML='<label>Turno<select name="turno">'+row.jobs.map(j=>'<option value="'+safe(j.assignment.id)+'">'+safe(j.event.name)+' · '+safe(j.event.startDate)+' · '+currency(j.balance)+'</option>').join('')+'</select></label><label>Importe (MXN)<input type="number" name="importe" min="0.01" step="0.01" required></label><label>Método<select name="metodo"><option>Efectivo</option><option>Transferencia</option><option>Tarjeta</option></select></label><button type="submit" class="oc-primary oc-small-primary">Guardar pago</button><p class="oc-booking-error" role="alert"></p>';
-    form.addEventListener('submit',e=>{e.preventDefault();const f=new FormData(form);try{const id=String(f.get('turno'));const job=row.jobs.find(j=>String(j.assignment.id)===id);const amount=toCents(f.get('importe'));if(amount<=0||amount>job.assignment.payCents-staffPaid(id))throw new Error('El importe supera el saldo actual del turno.');staffPayments.push({id:nextKey(),assignmentId:id,date:bridge.today,amount,method:f.get('metodo')});commit('Registrar pago al personal');}catch(error){form.querySelector('p').textContent=error.message;}});cell.append(form);
   }
   function mountDelete(){
     const pane=root.querySelector('[data-config-pane=datos]');const button=document.createElement('button');button.type='button';button.className='oc-text-button';button.textContent='Eliminar evento capturado por error';

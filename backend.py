@@ -234,16 +234,6 @@ def prepare_week(snapshot,reference=None,week_offset=1):
 def prepare_envelopes(snapshot,reference=None):
     """Exige puestos mínimos y reparte meseros sin exceder tres mesas por persona."""
     original=validate(snapshot);start,_,end=week_window(reference)
-    event_map={str(e['id']):e for e in original['events']}
-    # Aplicar las tarifas actuales a sobres de estas dos semanas, conservando
-    # pagos entregados y todos los turnos de semanas anteriores.
-    for shift in original['assignments']:
-        event=event_map[str(shift['eventId'])];rate=PAY_RATES.get(shift['role'])
-        if rate is None or not str(start)<=event['startDate']<str(end): continue
-        paid=sum(p['amount'] for p in original['staffPayments'] if str(p['assignmentId'])==str(shift['id']))
-        if shift['payCents']>0 and paid>=shift['payCents']: continue
-        if paid>rate: raise ValueError(f"{event['name']}: el pago ya registrado supera la tarifa nueva de {shift['role']}. Revisa el turno en Personal. No se guardó ningún cambio.")
-        shift['payCents']=rate
     targets=[e for e in original['events'] if str(start)<=e['startDate']<str(end) and not e['completed']]
     people={str(p['id']):p for p in original['personnel']}
     requirements={};plans={}
@@ -316,10 +306,11 @@ def envelopes(data,reference=None):
         for a in data['assignments']:
             if str(a['personId'])!=str(person['id']): continue
             e=events[str(a['eventId'])]
-            paid=sum(p['amount'] for p in data['staffPayments'] if str(p['assignmentId'])==str(a['id']) and p['date']<=str(reference))
             if str(start)<=e['startDate']<str(next_start):
                 this_week.append(e)
-                if a['payCents']>paid: jobs.append({'assignment':a,'event':e,'balance':a['payCents']-paid})
+                if e['completed']:
+                    amount=PAY_RATES.get(a.get('role',person['role']),a['payCents'])
+                    jobs.append({'assignment':a,'event':e,'earnedCents':amount,'balance':amount})
             if not e['completed'] and str(next_start)<=e['startDate']<str(next_end): upcoming.append(e)
         upcoming.sort(key=lambda e:e['startDate']+'T'+e['startTime'])
         last=max(this_week,key=lambda e:(e['startDate'],e['startTime']),default=None)
@@ -337,7 +328,7 @@ def envelope_groups(data,reference=None):
     """Un solo sobre por persona: último salón donde trabaja esta semana."""
     start,end,_=week_window(reference)
     rows=envelopes(data,reference)
-    return [{'id':cid,'name':name,'events':[e for e in data['events'] if e['casinoId']==cid and str(start)<=e['startDate']<str(end)],'envelopes':[row for row in rows if row['deliveryEvent'] is not None and row['deliveryCasinoId']==cid]} for cid,name in enumerate(CASINOS,1)]
+    return [{'id':cid,'name':name,'events':[e for e in data['events'] if e['casinoId']==cid and str(start)<=e['startDate']<str(end)],'envelopes':[row for row in rows if row['jobs'] and row['deliveryEvent'] is not None and row['deliveryCasinoId']==cid]} for cid,name in enumerate(CASINOS,1)]
 
 def demo_data(now=None):
     now=now or today();data=empty_state()
