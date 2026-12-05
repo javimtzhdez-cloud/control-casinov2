@@ -1,6 +1,6 @@
 # Validación de la actualización
 
-- 68 pruebas Python aprobadas: horarios y límite de inicio, limpieza mínima exacta antes y después de medianoche, precios, extras, pagos, nómina actual separada de próxima semana, cierre de semana, acomodo idempotente y atómico, bajas sin pérdida de historial, un único sobre en el casino del último turno, maestros de ceremonias, separación de pagos del cliente, tarifas futuras, contrato y PDF, respaldo, revisión e idempotencia de guardado.
+- 72 pruebas Python aprobadas: horarios y límite de inicio, limpieza mínima exacta antes y después de medianoche, precios, extras, pagos, nómina actual separada de próxima semana, cierre de semana, acomodo idempotente y atómico, bajas sin pérdida de historial, un único sobre en el casino del último turno, maestros de ceremonias, separación de pagos del cliente, tarifas futuras, contrato y PDF, respaldo, revisión e idempotencia de guardado.
 - Incluyen arranque de Streamlit y aceptación/rechazo de cambios recibidos por Components v2.
 - Recorrido de interfaz con servidor Python aprobado: alta → precio/extras → cobro → contrato → acomodo semanal → cambio de necesidades → pago al personal → listas desplegables por casino → edición y eliminación → baja con historial → rechazo de revisión antigua.
 - La interfaz se prueba en DOM simulado con Shadow DOM; no sustituye probar el enlace desplegado en un teléfono real.
@@ -20,3 +20,5 @@ Se verifican puestos obligatorios aunque se soliciten cantidades cero, meseros p
 Se verifican las nueve tarifas por evento, Garrotero, importe y número de eventos ya trabajados del sobre, preservación de registros históricos y pantalla de Sobres con exactamente cuatro listas, sin controles de configuración o pagos.
 
 Se prueba el ejemplo de dos eventos trabajados en la semana 1: $640 para un mesero, con dos turnos de Anakai en la semana 2 sólo como información. Al realizar esos turnos en la semana 2, el nuevo sobre suma $640 y queda sin próximos eventos. Los depósitos y liquidaciones del cliente no modifican ninguno de esos importes.
+
+Se verifica el ejemplo aislado de 40 empleados y tres eventos: Esmeralda 5/12/2026 trabajado en simulación y Anakai 12/12 y 13/12 sin asignaciones iniciales. Preparar crea 30 asignaciones futuras, mantiene las 12 de la semana 1, genera 12 sobres por $4,060 y conserva exactamente el estado al repetir. AppTest comprueba activar la demostración, preparar y volver a la sesión original sin reemplazarla. Se comprueba que el reloj simulado no afecte la validación normal de eventos futuros. El segundo recorrido DOM/Python prueba las fechas, importes, avisos y ausencia de duplicados.

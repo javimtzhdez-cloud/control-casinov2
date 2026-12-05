@@ -53,3 +53,21 @@ def test_app_boots_with_stale_backend_cached_in_python(monkeypatch):
     at=AppTest.from_file(str(ROOT/'app.py'),default_timeout=30).run()
     assert not at.exception
     assert len(at.session_state['test_store'].read()[0]['personnel'])==40
+
+
+def test_sobres_demo_toggle_prepares_next_week_without_replacing_original_session():
+    at=AppTest.from_file(str(ROOT/'app.py'),default_timeout=30).run()
+    original=at.session_state['test_store'].read()
+    at.toggle[0].set_value(True).run()
+    assert not at.exception
+    demo,revision=at.session_state['envelope_demo_store'].read()
+    assert len(demo['events'])==3 and len(demo['assignments'])==12
+    assert demo['events'][0]['startDate']=='2026-12-05'
+    key='calderon-ui-pruebas-demo_sobres-0'
+    at.session_state[key]={'command':dict(id=uid(),revision=revision,type='prepare_envelopes')};at.run()
+    assert not at.exception and at.session_state['reply']['ok']
+    prepared,_=at.session_state['envelope_demo_store'].read()
+    assert len(prepared['assignments'])==42
+    assert at.session_state['test_store'].read()==original
+    at.toggle[0].set_value(False).run()
+    assert not at.exception and at.session_state['test_store'].read()==original

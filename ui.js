@@ -570,9 +570,9 @@ const root=parentElement.querySelector('#calderon-design');
   function requiredStaff(event){const people=Number(event.details?.personas)||0;const tables=Math.ceil(people/10);return {tables,Mesero:people?Math.max(1,Math.floor(people/20),Math.ceil(tables/3)):0,'Baños':1,'Barra':2,'Maestro de ceremonias':1,'Poli':1,'Puerta':1,'Cocina':2};}
   function renderWeeklyPlans(){
     const host=root.querySelector('#oc-weekly-plans');host.replaceChildren();const week=weekDates();
-    const upcoming=states.flatMap(s=>s.events).filter(e=>e.startDate>=week.start&&e.startDate<week.end&&!e.completed).sort((a,b)=>(a.startDate+a.startTime).localeCompare(b.startDate+b.startTime));
-    if(!upcoming.length){host.textContent='No hay eventos pendientes de esta semana ni de la siguiente.';return;}
-    const help=document.createElement('p');help.className='oc-config-help';help.textContent='Cada evento exige 1 de Baños, 2 de Barra, 1 Maestro de ceremonias, 1 Poli, 1 de Puerta y 2 de Cocina. Los meseros se calculan con mesas de 10: un mesero por cada 20 personas, redondeando hacia abajo; las mesas sobrantes se reparten hasta un máximo de 3 por mesero. Si faltan meseros se permite ese mismo máximo. Ajusta la paga por turno; puedes agregar refuerzos en otros roles. Guarda las necesidades y pulsa Preparar sobres de esta semana el día que decidan; abrir esta sección no hace asignaciones. Si falta personal, se conserva todo sin cambios.';host.append(help);
+    const upcoming=states.flatMap(s=>s.events).filter(e=>e.startDate>=week.next&&e.startDate<week.end&&!e.completed).sort((a,b)=>(a.startDate+a.startTime).localeCompare(b.startDate+b.startTime));
+    if(!upcoming.length){host.textContent='No hay eventos de la siguiente semana por asignar.';return;}
+    const help=document.createElement('p');help.className='oc-config-help';help.textContent='Cada evento exige 1 de Baños, 2 de Barra, 1 Maestro de ceremonias, 1 Poli, 1 de Puerta y 2 de Cocina. Los meseros se calculan con mesas de 10: un mesero por cada 20 personas, redondeando hacia abajo; las mesas sobrantes se reparten hasta un máximo de 3 por mesero. Si faltan meseros se permite ese mismo máximo. Ajusta la paga por turno; puedes agregar refuerzos en otros roles. Guarda las necesidades y pulsa Preparar sobres de esta semana el día que decidan; el botón asigna automáticamente los eventos de la siguiente semana; abrir esta sección no hace asignaciones. Si falta personal, se conserva todo sin cambios.';host.append(help);
     upcoming.forEach(event=>{
       const details=document.createElement('details');const title=document.createElement('summary');title.textContent=(event.startDate<week.next?'Esta semana · ':'Próxima semana · ')+event.name+' · '+states[event.casinoId-1].name+' · '+dateLabel(event.startDate)+(event.details?.personas?' · '+requiredStaff(event).tables+' mesas':' · Falta número de personas');details.append(title);const assigned=assignments.filter(a=>String(a.eventId)===String(event.id)&&a.role==='Mesero').length;const note=document.createElement('p');note.className='oc-config-help';note.textContent='Meseros asignados: '+assigned+' · Objetivo normal: '+requiredStaff(event).Mesero+'. La preparación exige cubrir todos los eventos sin exceder 3 mesas por mesero.';details.append(note);
       const form=document.createElement('form');form.className='oc-booking';
@@ -615,7 +615,7 @@ const root=parentElement.querySelector('#calderon-design');
   root.querySelector('#oc-export-labels').addEventListener('click',()=>command('pdf'));
   root.querySelector('#oc-prepare-week').addEventListener('click',()=>command('prepare_envelopes'));
   hydrate(data.snapshot);states.forEach(renderMonth);renderPersonnel();
-  openPage('inicio');
+  openPage(data.initialPage||'inicio');
 
   
 }

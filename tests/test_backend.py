@@ -218,6 +218,9 @@ def test_prepare_button_on_tuesday_does_not_pay_scheduled_weekend_work():
         e=event_on(day,casino=cid);e['staffing']=[dict(role=role,count=1,payCents=50000)];s['events'].append(e)
     for e in s['events']:e['details']['personas']='20'
     add_fixed_team(s)
+    for event in list(s['events']):
+        if event['startDate'] in ['2026-11-20','2026-11-21']:
+            for role,count in {**FIXED_STAFF,'Mesero':1}.items():s=assign_auto(s,event['id'],role,count,PAY_RATES[role])
     before=deepcopy(s);prepared=prepare_envelopes(s,'2026-11-17')
     assert s==before and len(prepared['assignments'])==37
     assert prepared['staffPayments']==[] and not any(e['completed'] for e in prepared['events'])
@@ -408,3 +411,48 @@ def test_clients_deposits_and_settlements_never_change_staff_envelope():
     first['payments']=[dict(id=uid(),date='2026-11-14',concept='Apartado',amount=100000,method='Transferencia',note='Pago del cliente')]
     second['payments']=[dict(id=uid(),date='2026-11-15',concept='Liquidación',amount=500000,method='Efectivo',note='Pago del cliente')]
     assert envelopes(validate(s),'2026-11-15')[0]['amount']==before==64000
+
+
+def test_saturday_demo_starts_with_week_one_and_unassigned_next_week():
+    data=envelope_demo_data()
+    assert len(data['personnel'])==40 and len(data['events'])==3
+    current=data['events'][0]
+    assert current['startDate']=='2026-12-05' and current['casinoId']==1 and current['completed']
+    assert [e['startDate'] for e in data['events'][1:]]==['2026-12-12','2026-12-13']
+    assert not any(a['eventId'] in {e['id'] for e in data['events'][1:]} for a in data['assignments'])
+    groups=envelope_groups(data,'2026-12-05')
+    assert [len(g['envelopes']) for g in groups]==[12,0,0,0]
+    assert sum(r['amount'] for g in groups for r in g['envelopes'])==406000
+
+
+def test_demo_button_assigns_only_week_two_and_preserves_week_one():
+    original=envelope_demo_data();current=original['events'][0];event_before=deepcopy(current)
+    shifts_before=deepcopy(original['assignments'])
+    with simulation_clock(ENVELOPE_DEMO_DAY):
+        prepared=prepare_envelopes(original)
+        assert len(prepared['assignments'])==42
+        assert prepared['events'][0]==event_before
+        assert [a for a in prepared['assignments'] if a['eventId']==current['id']]==shifts_before
+        for event in prepared['events'][1:]:
+            counts={r:sum(a['eventId']==event['id'] and a['role']==r for a in prepared['assignments']) for r in ROLES}
+            assert counts=={'Mesero':5,'Maestro de ceremonias':1,'DJ':1,'Cocina':2,'Baños':1,'Poli':1,'Puerta':1,'Barra':2,'Garrotero':1}
+        rows=envelopes(prepared)
+        mc=next(r for r in rows if r['person']['role']=='Maestro de ceremonias')
+        assert mc['amount']==50000 and mc['eventCount']==1 and len(mc['upcoming'])==2
+        assert weekly_notices(prepared)
+        assert all(not row['jobs'] for row in weekly_notices(prepared))
+        assert prepare_envelopes(prepared)==prepared
+
+
+def test_simulation_clock_is_scoped_and_does_not_weaken_normal_future_guard():
+    from storage import MemoryStore
+    actual=today();future=actual+timedelta(days=30)
+    s=empty_state();event=event_on(str(future),start='18:00');event['completed']=True;s['events'].append(event)
+    with simulation_clock(future):
+        assert today()==future
+        validate(s)
+    assert today()==actual
+    with pytest.raises(ValueError,match='futuro'):validate(s)
+    simulated=MemoryStore(s,simulation_date=future)
+    assert simulated.read()[0]['events'][0]['completed']
+    with pytest.raises(ValueError,match='futuro'):MemoryStore(s)

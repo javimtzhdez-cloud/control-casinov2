@@ -54,6 +54,8 @@ except (FileNotFoundError,st.errors.StreamlitSecretNotFoundError): settings={}
 mode=settings.get('app',{}).get('modo','pruebas')
 if mode not in ['pruebas','compartido']:
     st.error('app.modo debe ser "pruebas" o "compartido".');st.stop()
+demo_enabled=st.toggle('Ver prueba de sobres: sábado 5 y próxima semana',key='demo_sobres_enabled')
+if demo_enabled: mode='pruebas'
 if mode=='compartido':
     users=settings.get('usuarios',{})
     if not users or any(len(str(v.get('clave','')))<12 or str(v.get('clave','')).startswith('CAMBIA_') for v in users.values()):
@@ -66,10 +68,18 @@ if mode=='compartido':
     if c2.button('Cerrar sesión'):
         st.session_state.clear();st.rerun()
 else:
-    actor='pruebas'
-    st.info('MODO PRUEBAS · 40 empleados y eventos ficticios. Los datos viven en esta sesión: descarga un respaldo antes de cerrar. No uses información real aquí.')
-    if 'test_store' not in st.session_state: st.session_state['test_store']=MemoryStore(demo_data())
-    store=st.session_state['test_store']
+    actor='demo_sobres' if demo_enabled else 'pruebas'
+    if demo_enabled:
+        st.info('DEMOSTRACIÓN · Cierre simulado del sábado 5 de diciembre de 2026. Evento ficticio ya trabajado en Esmeralda y eventos de Anakai el 12 y 13 de diciembre. Los datos viven sólo en esta sesión de prueba.')
+        if 'envelope_demo_store' not in st.session_state:
+            st.session_state['envelope_demo_store']=MemoryStore(rules.envelope_demo_data(),simulation_date=rules.ENVELOPE_DEMO_DAY)
+        store=st.session_state['envelope_demo_store']
+    else:
+        st.info('MODO PRUEBAS · 40 empleados y eventos ficticios. Los datos viven en esta sesión: descarga un respaldo antes de cerrar. No uses información real aquí.')
+        if 'test_store' not in st.session_state: st.session_state['test_store']=MemoryStore(demo_data())
+        store=st.session_state['test_store']
+
+simulation_day=rules.ENVELOPE_DEMO_DAY if demo_enabled else None
 
 try: snapshot,revision=store.read()
 except Exception:
@@ -80,42 +90,43 @@ def ui_component(ui_version):
     return st.components.v2.component('calderon_v2_'+ui_version[:12],html=(ROOT/'ui.html').read_text(),css=(ROOT/'ui.css').read_text(),js=(ROOT/'ui.js').read_text(),isolate_styles=True)
 
 ui_version=hashlib.sha256(b'\0'.join((ROOT/name).read_bytes() for name in ['ui.html','ui.css','ui.js'])).hexdigest()
-result=ui_component(ui_version)(key='calderon-ui-'+mode+'-'+actor+'-'+str(st.session_state.get('ui_epoch',0)),data={'snapshot':snapshot,'revision':revision,'today':str(today()),'now':datetime.now(ZoneInfo('America/Mexico_City')).strftime('%Y-%m-%dT%H:%M:%S'),'mode':mode,'rates':rules.PAY_RATES,'reply':st.session_state.get('reply')},on_command_change=lambda:None,height='content')
+result=ui_component(ui_version)(key='calderon-ui-'+mode+'-'+actor+'-'+str(st.session_state.get('ui_epoch',0)),data={'snapshot':snapshot,'revision':revision,'today':str(simulation_day or today()),'now':(str(simulation_day)+'T23:59:59') if simulation_day else datetime.now(ZoneInfo('America/Mexico_City')).strftime('%Y-%m-%dT%H:%M:%S'),'mode':mode,'initialPage':'pagos' if demo_enabled else 'inicio','rates':rules.PAY_RATES,'reply':st.session_state.get('reply')},on_command_change=lambda:None,height='content')
 command=result.command
 if command and command.get('id')!=st.session_state.get('last_request'):
     request_id=command.get('id','');reply={'id':request_id,'ok':False}
-    try:
-        kind=command.get('type');base=command.get('revision')
-        if kind=='save':
-            snapshot,revision=store.save(command.get('snapshot'),base,request_id,actor)
-            reply.update(ok=True,message='Guardado')
-        elif kind=='auto_assign':
-            current,current_rev=store.read()
-            if base!=current_rev: raise Conflict('Otra persona actualizó los datos. Revisa la asignación actual y vuelve a intentarlo.')
-            changed=assign_auto(current,command.get('eventId'),command.get('role'),command.get('count'),command.get('payCents'))
-            snapshot,revision=store.save(changed,base,request_id,actor)
-            reply.update(ok=True,message='Personal asignado y guardado')
-        elif kind=='refresh': reply.update(ok=True,message='Datos actualizados',refresh=True)
-        elif kind in ['prepare_week','prepare_envelopes']:
-            current,current_rev=store.read()
-            if base!=current_rev: raise Conflict('Otra persona actualizó los datos. Pulsa Actualizar y vuelve a entrar a Sobres.')
-            changed=prepare_envelopes(current)
-            if changed!=current: snapshot,revision=store.save(changed,base,request_id,actor)
-            missing=[e for e in changed['events'] if str(week_window()[0] if kind=='prepare_envelopes' else week_window()[1])<=e['startDate']<str(week_window()[2]) and not e['completed'] and not e.get('staffing')]
-            reply.update(ok=True,message=('Sobres de esta semana preparados. Próximos turnos actualizados.' if kind=='prepare_envelopes' else 'Asignación semanal actualizada.')+(' Hay eventos sin necesidades de personal: configúralas en Equipo necesario.' if missing else ''))
-        elif kind=='pdf':
-            if base!=revision: raise Conflict('Actualiza los datos antes de preparar el PDF.')
-            pdf=envelope_pdf(snapshot)
-            reply.update(ok=True,message='PDF preparado. Pulsa Descargar PDF preparado.',pdf=base64.b64encode(pdf).decode(),filename='sobres_semana_'+str(week_window()[0])+'.pdf')
-        elif kind=='contract':
-            if base!=revision: raise Conflict('Actualiza la ficha antes de descargar el contrato.')
-            pdf=contract_pdf(snapshot,command.get('eventId'))
-            reply.update(ok=True,message='Contrato preparado con los datos guardados.',contractPdf=base64.b64encode(pdf).decode(),filename='contrato_'+str(command.get('eventId'))+'.pdf')
-        else: raise ValueError('Operación no reconocida.')
-    except (ValueError,TypeError,KeyError) as error:
-        reply['message']=str(error)
-    except Conflict as error: reply['message']=str(error)
-    except Exception: reply['message']='No se pudo confirmar el guardado. Pulsa Actualizar y verifica los datos antes de repetir.'
+    with rules.simulation_clock(simulation_day):
+        try:
+            kind=command.get('type');base=command.get('revision')
+            if kind=='save':
+                snapshot,revision=store.save(command.get('snapshot'),base,request_id,actor)
+                reply.update(ok=True,message='Guardado')
+            elif kind=='auto_assign':
+                current,current_rev=store.read()
+                if base!=current_rev: raise Conflict('Otra persona actualizó los datos. Revisa la asignación actual y vuelve a intentarlo.')
+                changed=assign_auto(current,command.get('eventId'),command.get('role'),command.get('count'),command.get('payCents'))
+                snapshot,revision=store.save(changed,base,request_id,actor)
+                reply.update(ok=True,message='Personal asignado y guardado')
+            elif kind=='refresh': reply.update(ok=True,message='Datos actualizados',refresh=True)
+            elif kind in ['prepare_week','prepare_envelopes']:
+                current,current_rev=store.read()
+                if base!=current_rev: raise Conflict('Otra persona actualizó los datos. Pulsa Actualizar y vuelve a entrar a Sobres.')
+                changed=prepare_envelopes(current)
+                if changed!=current: snapshot,revision=store.save(changed,base,request_id,actor)
+                missing=[e for e in changed['events'] if str(week_window()[1])<=e['startDate']<str(week_window()[2]) and not e['completed'] and not e.get('staffing')]
+                reply.update(ok=True,message=('Sobres de esta semana preparados. Próximos turnos actualizados.' if kind=='prepare_envelopes' else 'Asignación semanal actualizada.')+(' Hay eventos sin necesidades de personal: configúralas en Equipo necesario.' if missing else ''))
+            elif kind=='pdf':
+                if base!=revision: raise Conflict('Actualiza los datos antes de preparar el PDF.')
+                pdf=envelope_pdf(snapshot)
+                reply.update(ok=True,message='PDF preparado. Pulsa Descargar PDF preparado.',pdf=base64.b64encode(pdf).decode(),filename='sobres_semana_'+str(week_window()[0])+'.pdf')
+            elif kind=='contract':
+                if base!=revision: raise Conflict('Actualiza la ficha antes de descargar el contrato.')
+                pdf=contract_pdf(snapshot,command.get('eventId'))
+                reply.update(ok=True,message='Contrato preparado con los datos guardados.',contractPdf=base64.b64encode(pdf).decode(),filename='contrato_'+str(command.get('eventId'))+'.pdf')
+            else: raise ValueError('Operación no reconocida.')
+        except (ValueError,TypeError,KeyError) as error:
+            reply['message']=str(error)
+        except Conflict as error: reply['message']=str(error)
+        except Exception: reply['message']='No se pudo confirmar el guardado. Pulsa Actualizar y verifica los datos antes de repetir.'
     st.session_state['reply']=reply;st.session_state['last_request']=request_id;st.rerun()
 
 last_pdf=st.session_state.get('reply',{})
@@ -126,14 +137,20 @@ if last_pdf.get('contractPdf'):
 
 with st.expander('Respaldo y pruebas'):
     st.download_button('Descargar respaldo JSON',json.dumps(snapshot,ensure_ascii=False,indent=2),file_name='calderon-respaldo.json',mime='application/json')
-    uploaded=st.file_uploader('Importar respaldo Calderón 2 a una base vacía',type=['json'])
-    if uploaded is not None and st.button('Importar respaldo'):
-        try:
-            if any(snapshot[k] for k in ['events','personnel','assignments','staffPayments']):raise ValueError('Sólo se importa a una base vacía. En pruebas, vacía primero la sesión con el control de abajo.')
-            current,new_revision=store.save(json.loads(uploaded.getvalue()),revision,'restore_'+hashlib.sha256(uploaded.getvalue()).hexdigest(),actor)
-            st.session_state['ui_epoch']=st.session_state.get('ui_epoch',0)+1;st.rerun()
-        except Exception as error: st.error(str(error) if isinstance(error,ValueError) else 'No se pudo confirmar la importación.')
-    if mode=='pruebas':
+    if not demo_enabled:
+        uploaded=st.file_uploader('Importar respaldo Calderón 2 a una base vacía',type=['json'])
+        if uploaded is not None and st.button('Importar respaldo'):
+            try:
+                if any(snapshot[k] for k in ['events','personnel','assignments','staffPayments']):raise ValueError('Sólo se importa a una base vacía. En pruebas, vacía primero la sesión con el control de abajo.')
+                current,new_revision=store.save(json.loads(uploaded.getvalue()),revision,'restore_'+hashlib.sha256(uploaded.getvalue()).hexdigest(),actor)
+                st.session_state['ui_epoch']=st.session_state.get('ui_epoch',0)+1;st.rerun()
+            except Exception as error: st.error(str(error) if isinstance(error,ValueError) else 'No se pudo confirmar la importación.')
+    if demo_enabled:
+        if st.button('Reiniciar ejemplo de sobres'):
+            st.session_state['envelope_demo_store']=MemoryStore(rules.envelope_demo_data(),simulation_date=rules.ENVELOPE_DEMO_DAY)
+            st.session_state['ui_epoch']=st.session_state.get('ui_epoch',0)+1
+            st.session_state.pop('reply',None);st.session_state.pop('last_request',None);st.rerun()
+    elif mode=='pruebas':
         confirm=st.checkbox('Confirmo que quiero vaciar sólo esta sesión de pruebas')
         if st.button('Vaciar pruebas',disabled=not confirm):
             st.session_state['ui_epoch']=st.session_state.get('ui_epoch',0)+1;st.session_state['test_store']=MemoryStore(empty_state());st.session_state.pop('reply',None);st.session_state.pop('last_request',None);st.rerun()

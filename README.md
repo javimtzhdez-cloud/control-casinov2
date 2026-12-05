@@ -26,6 +26,22 @@ Diseño aprobado con logo, cabecera y cuatro secciones: Verificar disponibilidad
 
 Si ves un error de archivo faltante, comprueba que todos los archivos anteriores estén al lado de `app.py`. Si aparece un error sobre Components v2, confirma que subiste el `requirements.txt` nuevo y reinicia la aplicación para que se instale Streamlit 1.67.0.
 
+## Ejemplo del sábado 5 de diciembre y la siguiente semana
+
+Activa el interruptor superior **Ver prueba de sobres: sábado 5 y próxima semana**. Es una demostración independiente, con datos ficticios en memoria y un reloj simulado al cierre del sábado 5/12/2026. Puedes desactivarla para volver a la sesión anterior o al modo compartido.
+
+| Semana | Fecha | Casino | Estado inicial |
+| --- | --- | --- | --- |
+| 1 | Sábado 5/12/2026, 6:00 p. m. a 11:00 p. m. | Esmeralda | Realizado sólo en esta simulación; 45 invitados y 12 empleados |
+| 2 | Sábado 12/12/2026, 6:30 p. m. a 11:30 p. m. | Anakai | 100 invitados; equipo por asignar |
+| 2 | Domingo 13/12/2026, 5:30 p. m. a 10:30 p. m. | Anakai | 100 invitados; equipo por asignar |
+
+La vista abre en Sobres. Pulsa **Preparar sobres de esta semana**: asignará automáticamente los eventos de Anakai, sin duplicados, según roles mínimos, mesas, casino habitual y rotación reciente. La lista de Esmeralda contiene 12 sobres y $4,060 por el trabajo simulado de la semana 1. Por ejemplo, el maestro de ceremonias recibe $500 por hoy y sus dos próximos turnos de Anakai aparecen sólo como avisos. Los meseros reciben $320 por el evento de hoy.
+
+Volver a pulsar el botón conserva la asignación ya confirmada. En Personal puedes consultar los empleados que sólo trabajan la siguiente semana para avisarles por mensaje. En **Respaldo y pruebas → Reiniciar ejemplo de sobres** vuelve al escenario inicial.
+
+Esta demostración usa una sesión separada: no introduce eventos ficticios en la base compartida ni reemplaza los datos de tu sesión normal. El reloj real y la prohibición de confirmar eventos futuros se conservan fuera de esta simulación.
+
 ## Qué guarda el modo pruebas
 
 Se abre con **40 empleados ficticios, ocho eventos y 72 asignaciones**. Los nombres dicen “Personal de prueba”. No necesita cuentas, contraseñas ni Supabase.
@@ -89,7 +105,7 @@ En los guardados debe aparecer **Guardado** en la cabecera. Si aparece un confli
 
 - **No hay selector de fecha.** La fecha de México determina la semana actual, de lunes a domingo, y la próxima semana completa. Puedes preparar los sobres el jueves.
 - Abrir Sobres sólo consulta las listas. El botón **Preparar sobres de esta semana** permite prepararlos cualquier día: martes, jueves, domingo, etc. Usa la semana de lunes a domingo que contiene la fecha actual de México.
-- En **Personal**, abre **Equipo necesario de esta semana y la siguiente**. Por cada evento revisa los mínimos automáticos y define la paga por rol. Guarda y luego pulsa **Preparar sobres de esta semana**: completa las asignaciones de ambas semanas, compara los nombres y recalcula los sobres. Guardar necesidades por sí solo no ejecuta el acomodo.
+- En **Personal**, abre **Equipo necesario para la siguiente semana**. Por cada evento revisa los mínimos automáticos y define la paga por rol. Guarda y luego pulsa **Preparar sobres de esta semana**: asigna automáticamente los eventos de la semana 2, conserva las asignaciones de la semana 1, compara los nombres y genera los sobres. Guardar necesidades por sí solo no ejecuta el acomodo.
 - Cada evento exige **1 Baños, 2 Barra, 1 Maestro de ceremonias, 1 Poli, 1 Puerta y 2 Cocina**. Puedes aumentar esos puestos, pero la preparación no permite reducirlos por debajo del mínimo. DJ es opcional.
 - Debes capturar el número de personas antes de preparar los sobres. Las mesas son de hasta 10 personas y se cuenta también la última mesa incompleta. El objetivo de meseros es uno por cada 20 personas, redondeando hacia abajo, con un mínimo de uno y los refuerzos indispensables para que nadie supere 3 mesas. Ejemplos: 45 personas → 5 mesas → 2 meseros; 55 → 6 mesas → 2; 60 → 6 mesas → normalmente 3; 75 → 8 mesas → 3.
 - Si falta personal, se permite hasta **3 mesas por mesero**. Para 60 personas, por ejemplo, pueden asignarse 2 meseros. Antes de añadir refuerzos se procura cubrir los mínimos de todos los eventos de esa fecha. El reparto conserva casino habitual y rotación reciente.
@@ -191,7 +207,7 @@ npm test
 
 No necesitas Node.js para ejecutar la aplicación en Streamlit: sólo para esa prueba de desarrollo. El workflow incluido ejecuta ambas verificaciones en GitHub Actions. Las pruebas no necesitan ni modifican tu base real de Supabase.
 
-Se verificaron **68 pruebas de Python**, incluido el arranque de Streamlit y la recepción/validación de cambios enviados por el componente. Además se probó el recorrido de interfaz → reglas Python → respuesta: alta, edición y baja, precio, extras, cobro, contrato, asignación semanal, pago de eventos ya realizados, agrupación de sobres por casino y rechazo de conflictos. Las pruebas de interfaz usan DOM simulado; no sustituyen revisar el enlace desplegado en tu teléfono.
+Se verificaron **72 pruebas de Python**, incluido el arranque de Streamlit y la recepción/validación de cambios enviados por el componente. Además se probó el recorrido de interfaz → reglas Python → respuesta: alta, edición y baja, precio, extras, cobro, contrato, asignación semanal, pago de eventos ya realizados, agrupación de sobres por casino y rechazo de conflictos. Las pruebas de interfaz usan DOM simulado; no sustituyen revisar el enlace desplegado en tu teléfono.
 
 No se ejecutó una conexión a tu proyecto Supabase ni se verificó su estado, permisos o límites. Al activar compartido, prueba con un registro ficticio y recarga desde otro navegador para comprobar esa conexión.
 

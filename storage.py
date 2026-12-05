@@ -11,15 +11,16 @@ else:
 class Conflict(ValueError): pass
 
 class MemoryStore:
-    def __init__(self,initial=None):
-        self.data=validate(initial or empty_state());self.revision=0;self.seen=set();self.lock=RLock()
+    def __init__(self,initial=None,simulation_date=None):
+        self.simulation_date=simulation_date
+        self.data=validate(initial or empty_state(),now=simulation_date);self.revision=0;self.seen=set();self.lock=RLock()
     def read(self):
         with self.lock:return deepcopy(self.data),self.revision
     def save(self,raw,expected,request_id,actor='pruebas'):
         with self.lock:
             if request_id in self.seen:return self.read()
             if expected!=self.revision:raise Conflict('Otro cambio ya se guardó. Se cargaron los datos actuales; vuelve a intentar tu operación.')
-            new=validate(raw);self.data=new;self.revision+=1;self.seen.add(request_id)
+            new=validate(raw,now=self.simulation_date);self.data=new;self.revision+=1;self.seen.add(request_id)
             return self.read()
 
 class PostgresStore:

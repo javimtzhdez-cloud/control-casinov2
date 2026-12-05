@@ -1,1 +1,12 @@
-{"private":true,"scripts":{"test":"node tests/test_frontend.cjs"},"devDependencies":{"jsdom":"31.0.1"},"engines":{"node":">=22"}}
+{
+  "private": true,
+  "scripts": {
+    "test": "node tests/test_frontend.cjs && node tests/test_envelope_flow.cjs"
+  },
+  "devDependencies": {
+    "jsdom": "31.0.1"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

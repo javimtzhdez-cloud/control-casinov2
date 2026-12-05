@@ -1,6 +1,8 @@
 """Reglas verificadas en servidor. Importes en centavos, horarios en México."""
 from __future__ import annotations
 from copy import deepcopy
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from zoneinfo import ZoneInfo
@@ -20,7 +22,16 @@ FIELDS={'carne':MEATS,'carne2':MEATS,'salsa':SALSA,'salsa2':SALSA,'espagueti':['
  'mesa':['Redonda','Cuadrada'],'silla':['Acojinada','Tiffany'],'cubremantel':['Encaje','Morado','Beige','Dorado con negro'],
  'cubresilla':['Blanco','Negro'],'plato':['Madera','Acero inox.'],'centro':['1','2','3']}
 
-def today(): return datetime.now(ZoneInfo('America/Mexico_City')).date()
+_SIMULATED_DAY=ContextVar('calderon_simulated_day',default=None)
+
+@contextmanager
+def simulation_clock(day=None):
+    day=date.fromisoformat(day) if isinstance(day,str) else day
+    token=_SIMULATED_DAY.set(day)
+    try: yield
+    finally: _SIMULATED_DAY.reset(token)
+
+def today(): return _SIMULATED_DAY.get() or datetime.now(ZoneInfo('America/Mexico_City')).date()
 def uid(): return uuid4().hex
 
 def text(value, maximum=1500):
@@ -81,8 +92,8 @@ class InsufficientStaff(ValueError):
 def empty_state(): return {'version':2,'personnel':[],'events':[],'assignments':[],'staffPayments':[]}
 
 def validate(raw, now=None):
-    supplied_now=now
-    now=now or today()
+    supplied_now=now or _SIMULATED_DAY.get()
+    now=supplied_now or today()
     clock=datetime.combine(now,datetime.max.time()) if supplied_now else datetime.now(ZoneInfo('America/Mexico_City')).replace(tzinfo=None)
     if not isinstance(raw,dict) or raw.get('version')!=2: raise ValueError('Respaldo incompatible: se necesita la versión Calderón 2.')
     if len(json.dumps(raw,ensure_ascii=False))>8_000_000: raise ValueError('Datos demasiado grandes.')
@@ -233,7 +244,7 @@ def prepare_week(snapshot,reference=None,week_offset=1):
 
 def prepare_envelopes(snapshot,reference=None):
     """Exige puestos mínimos y reparte meseros sin exceder tres mesas por persona."""
-    original=validate(snapshot);start,_,end=week_window(reference)
+    original=validate(snapshot);_,start,end=week_window(reference)
     targets=[e for e in original['events'] if str(start)<=e['startDate']<str(end) and not e['completed']]
     people={str(p['id']):p for p in original['personnel']}
     requirements={};plans={}
@@ -264,7 +275,6 @@ def prepare_envelopes(snapshot,reference=None):
                 count=req['minimumWaiters'] if event['startDate'] in trimmed else max(req['minimumWaiters'],min(existing,req['preferredWaiters']))
                 next(n for n in event['staffing'] if n['role']=='Mesero')['count']=count
         try:
-            data=prepare_week(data,reference,week_offset=0)
             data=prepare_week(data,reference)
             break
         except ValueError as error:
@@ -350,3 +360,29 @@ def demo_data(now=None):
             if when==past: data['events'][-1]['completed']=True
     data['staffPayments'].append({'id':uid(),'assignmentId':data['assignments'][0]['id'],'date':str(now),'amount':10000,'method':'Efectivo'})
     return validate(data,now)
+
+
+ENVELOPE_DEMO_DAY=date(2026,12,5)
+
+def envelope_demo_data(reference=ENVELOPE_DEMO_DAY):
+    """Ejemplo aislado al cierre del sábado: un evento trabajado y dos futuros sin asignar."""
+    reference=date.fromisoformat(reference) if isinstance(reference,str) else reference
+    with simulation_clock(reference):
+        data=empty_state()
+        counts={'Mesero':8,'Maestro de ceremonias':1,'DJ':2,'Cocina':6,'Baños':3,'Poli':3,'Puerta':3,'Barra':6,'Garrotero':8}
+        for role in ROLES:
+            for index in range(counts[role]):
+                data['personnel'].append({'id':uid(),'name':f'Prueba {role} {index+1:02d}','role':role,'casino':CASINOS[index%4]})
+        week_one=reference;_,next_monday,_=week_window(reference)
+        dates=[(week_one,1,'18:00',45,'PRUEBA · Semana 1 · Esmeralda'),(next_monday+timedelta(days=5),3,'18:30',100,'PRUEBA · Semana 2 · Sábado Anakai'),(next_monday+timedelta(days=6),3,'17:30',100,'PRUEBA · Semana 2 · Domingo Anakai')]
+        for day,cid,hour,guests,title in dates:
+            end,end_time=schedule(str(day),hour)
+            req=staffing_requirements(guests)
+            plan=[{'role':r,'count':(req['preferredWaiters'] if r=='Mesero' else FIXED_STAFF.get(r,1 if r in ['DJ','Garrotero'] else 0)),'payCents':PAY_RATES[r]} for r in ROLES]
+            event={'id':uid(),'casinoId':cid,'name':title,'type':'Boda','startDate':str(day),'startTime':hour,'endDate':end,'endTime':end_time,'details':{'personas':str(guests),'precioPersona':'250','contratante':'Cliente ficticio de prueba','carne':'Lomo natural'},'payments':[],'completed':False,'staffing':plan}
+            data['events'].append(event)
+            if day==week_one:
+                for need in plan:
+                    if need['count']: data=assign_auto(data,event['id'],need['role'],need['count'],need['payCents'])
+                next(e for e in data['events'] if e['id']==event['id'])['completed']=True
+        return validate(data)
