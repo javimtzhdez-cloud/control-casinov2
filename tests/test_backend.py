@@ -496,3 +496,22 @@ def test_upcoming_notices_have_citation_and_actual_assigned_role():
         row=next(r for r in envelopes(s,'2026-12-05') if r['person']['role']=='Maestro de ceremonias')
         assert [e['callTime'] for e in row['upcoming']]==['17:00','16:00']
         assert all(e['assignedRole']=='Maestro de ceremonias' for e in row['upcoming'])
+
+
+def test_default_personnel_uses_sheet_names_multiple_roles_and_casino():
+    s=default_data();assert len(s['personnel'])==51
+    assert not s['events'] and not s['assignments'] and not s['staffPayments']
+    people={p['name']:p for p in s['personnel']}
+    assert people['Luis Real']['role']=='Mesero' and people['Luis Real']['casino']=='Sophia'
+    assert set(people['Javier Martinez']['roles'])=={'Barra','Baños'}
+    assert set(people['Viky']['roles'])=={'Mesero','Barra'}
+    assert people['Cesar Diaz']['role']=='DJ'
+    assert people['Alejandro']['role']=='Puerta'
+    assert people['Javier Martinez']['casino']=='Esmeralda'
+    assert people['Lola Gamez']['casino']=='Esmeralda'
+    assert people['Elizabeth Martinez']['casino']=='Sophia'
+    assert {p['casino'] for p in s['personnel']}=={'Esmeralda','Sophia'}
+    assert not any(p['name'].startswith('Personal de prueba') for p in s['personnel'])
+    first_id=s['personnel'][0]['id'];s['personnel'][0]['roles'].append('DJ')
+    assert default_data()['personnel'][0]['roles']==['Maestro de ceremonias']
+    assert default_data()['personnel'][0]['id']==first_id

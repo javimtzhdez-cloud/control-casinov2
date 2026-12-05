@@ -75,8 +75,8 @@ else:
             st.session_state['envelope_demo_store']=MemoryStore(rules.envelope_demo_data(),simulation_date=rules.ENVELOPE_DEMO_DAY)
         store=st.session_state['envelope_demo_store']
     else:
-        st.info('MODO PRUEBAS · 40 empleados y eventos ficticios. Los datos viven en esta sesión: descarga un respaldo antes de cerrar. No uses información real aquí.')
-        if 'test_store' not in st.session_state: st.session_state['test_store']=MemoryStore(demo_data())
+        st.info('MODO PRUEBAS · Personal de la hoja cargado por defecto. Los cambios viven sólo en esta sesión: descarga un respaldo antes de cerrar. Para compartir cambios entre dispositivos activa el modo compartido.')
+        if 'test_store' not in st.session_state: st.session_state['test_store']=MemoryStore(rules.default_data())
         store=st.session_state['test_store']
 
 simulation_day=rules.ENVELOPE_DEMO_DAY if demo_enabled else None
@@ -135,6 +135,10 @@ if last_pdf.get('pdf'):
 if last_pdf.get('contractPdf'):
     st.download_button('Descargar contrato PDF',base64.b64decode(last_pdf['contractPdf']),file_name=last_pdf['filename'],mime='application/pdf')
 
+with st.expander('Lecturas de la hoja por revisar'):
+    st.caption('Se conservaron los nombres tal como se leen. Puedes corregirlos en Personal → Editar. En la hoja no hay un puesto identificado como Poli; debes registrar quién lo cubre antes de completar automáticamente el equipo obligatorio.')
+    st.write('David: confirmar la anotación junto a su nombre. Ernesto Gonzalez: confirmar si también cubre Barra; por ahora figura en Limpieza/Baños. Paul y Mariana: confirmar la lectura del nombre manuscrito. Algunas marcas de Esmeralda son tenues (Benito, Alicia, Andres y Jesus Alejandro).')
+
 with st.expander('Respaldo y pruebas'):
     st.download_button('Descargar respaldo JSON',json.dumps(snapshot,ensure_ascii=False,indent=2),file_name='calderon-respaldo.json',mime='application/json')
     if not demo_enabled:
@@ -154,4 +158,4 @@ with st.expander('Respaldo y pruebas'):
         confirm=st.checkbox('Confirmo que quiero vaciar sólo esta sesión de pruebas')
         if st.button('Vaciar pruebas',disabled=not confirm):
             st.session_state['ui_epoch']=st.session_state.get('ui_epoch',0)+1;st.session_state['test_store']=MemoryStore(empty_state());st.session_state.pop('reply',None);st.session_state.pop('last_request',None);st.rerun()
-        st.caption('Para volver a la demostración inicial abre una sesión nueva de Streamlit. El modo compartido usa otra base y no se modifica desde estos controles.')
+        st.caption('Una sesión nueva carga el personal de la hoja. El interruptor superior abre una demostración de sobres independiente. El modo compartido usa otra base y no se modifica desde estos controles.')

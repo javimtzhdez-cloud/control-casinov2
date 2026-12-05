@@ -8,14 +8,16 @@ def test_app_boots_and_saves_component_request():
     at=AppTest.from_file(str(ROOT/'app.py'),default_timeout=30).run()
     assert not at.exception and len(at.get('bidi_component'))==1
     store=at.session_state['test_store'];snapshot,rev=store.read()
-    assert len(snapshot['personnel'])==40
+    assert len(snapshot['personnel'])==51
+    assert any(p['name']=='Luis Real' and p['role']=='Mesero' and p['casino']=='Sophia' for p in snapshot['personnel'])
+    assert not snapshot['events'] and not snapshot['assignments']
     snapshot['personnel'].append({'id':uid(),'name':'Alta de prueba','role':'DJ','casino':'Regina'})
     key='calderon-ui-pruebas-pruebas-0'
     at.session_state[key]={'command':{'id':uid(),'revision':rev,'type':'save','snapshot':snapshot,'label':'Agregar personal'}}
     at.run()
     assert not at.exception
     saved,revision=at.session_state['test_store'].read()
-    assert len(saved['personnel'])==41 and revision==1
+    assert len(saved['personnel'])==52 and revision==1
     assert at.session_state['reply']['ok'] is True
 
 def test_app_rejects_invalid_component_request():
@@ -52,7 +54,7 @@ def test_app_boots_with_stale_backend_cached_in_python(monkeypatch):
     monkeypatch.setitem(sys.modules,'backend',stale)
     at=AppTest.from_file(str(ROOT/'app.py'),default_timeout=30).run()
     assert not at.exception
-    assert len(at.session_state['test_store'].read()[0]['personnel'])==40
+    assert len(at.session_state['test_store'].read()[0]['personnel'])==51
 
 
 def test_sobres_demo_toggle_prepares_next_week_without_replacing_original_session():

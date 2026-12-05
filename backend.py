@@ -12,7 +12,7 @@ import re
 
 CASINOS=['Esmeralda','Sophia','Anakai','Regina']
 ROLES=['Mesero','Maestro de ceremonias','DJ','Cocina','Baños','Poli','Puerta','Barra','Garrotero']
-ROLE_LABELS={'Baños':'Limpieza / Baños (L)','Barra':'Barra (B)','Puerta':'Puerta (P)'}
+ROLE_LABELS={'Baños':'Limpieza / Baños (L)','Barra':'Barra (B)','Puerta':'Puerta (P / V)','DJ':'Sonido / DJ (S)'}
 
 MEATS=['Lomo natural','Lomo mechado','Pastel de carne','Pollo Florentina (+$15.00 extra)','Pollo con vegetales (+$15.00 extra)']
 SALSA=['Greiby de champiñón','Crema de almendras','Crema de poblano','Salsa de almendras','Salsa chipotle','Salsa Teriyaki']
@@ -349,6 +349,69 @@ def envelope_groups(data,reference=None):
     start,end,_=week_window(reference)
     rows=envelopes(data,reference)
     return [{'id':cid,'name':name,'events':[e for e in data['events'] if e['casinoId']==cid and str(start)<=e['startDate']<str(end)],'envelopes':[row for row in rows if row['jobs'] and row['deliveryEvent'] is not None and row['deliveryCasinoId']==cid]} for cid,name in enumerate(CASINOS,1)]
+
+# Directorio solicitado a partir de la hoja. Las claves de turno S y V se
+# normalizan a DJ y Puerta; L corresponde al mismo puesto que Baños.
+DEFAULT_PERSONNEL = [('Raul Mercado', 'Esmeralda', ['Maestro de ceremonias']),
+ ('Benito Marquez', 'Esmeralda', ['Maestro de ceremonias']),
+ ('Diego Ramirez', 'Sophia', ['Maestro de ceremonias']),
+ ('Alicia Comparan', 'Esmeralda', ['Puerta']),
+ ('Oscar Figueroa', 'Esmeralda', ['Puerta']),
+ ('Cesar Diaz', 'Esmeralda', ['DJ']),
+ ('Andres Roman', 'Esmeralda', ['DJ']),
+ ('Lola Gamez', 'Esmeralda', ['Cocina']),
+ ('Elizabeth Martinez', 'Sophia', ['Cocina']),
+ ('Paloma Gamez', 'Sophia', ['Cocina']),
+ ('Fernanda Gamez', 'Esmeralda', ['Cocina']),
+ ('Arnulfo Gonzalez', 'Esmeralda', ['Barra']),
+ ('Matias', 'Esmeralda', ['Barra']),
+ ('David', 'Sophia', ['Barra']),
+ ('Viky', 'Esmeralda', ['Mesero', 'Barra']),
+ ('Ernesto Gonzalez', 'Sophia', ['Baños']),
+ ('Javier Martinez', 'Esmeralda', ['Baños', 'Barra']),
+ ('Juan Carlos', 'Sophia', ['Puerta']),
+ ('Alejandro', 'Esmeralda', ['Puerta']),
+ ('Oswaldo Gomez', 'Sophia', ['Mesero']),
+ ('Luis Real', 'Sophia', ['Mesero']),
+ ('Omar Ramirez', 'Esmeralda', ['Mesero']),
+ ('Luis Gutierrez', 'Sophia', ['Mesero']),
+ ('Osvaldo Fernandez', 'Esmeralda', ['Mesero']),
+ ('Daira Ramirez', 'Esmeralda', ['Mesero']),
+ ('Monica Mancillas', 'Sophia', ['Mesero']),
+ ('Daniela Gamez', 'Sophia', ['Mesero']),
+ ('Fatima Diaz', 'Sophia', ['Mesero']),
+ ('Ximena Cruz', 'Esmeralda', ['Mesero']),
+ ('David Gutierrez', 'Esmeralda', ['Mesero']),
+ ('Jorge', 'Sophia', ['Mesero']),
+ ('Jesus Alejandro', 'Esmeralda', ['Mesero']),
+ ('Ivan', 'Sophia', ['Mesero']),
+ ('Fernando', 'Esmeralda', ['Mesero']),
+ ('Miroslava', 'Esmeralda', ['Mesero']),
+ ('Anahi Espinoza', 'Esmeralda', ['Mesero']),
+ ('Carlos Gamboa', 'Sophia', ['Mesero']),
+ ('Jacki Diaz', 'Esmeralda', ['Mesero']),
+ ('Manuel Rodriguez', 'Esmeralda', ['Mesero']),
+ ('Mary', 'Sophia', ['Mesero']),
+ ('Flor Mancillas', 'Esmeralda', ['Mesero']),
+ ('Felix', 'Esmeralda', ['Mesero']),
+ ('Dylan Ulloa', 'Esmeralda', ['Garrotero']),
+ ('Aaron Moreno', 'Esmeralda', ['Mesero']),
+ ('Ailin Segura', 'Esmeralda', ['Mesero']),
+ ('Ana Tellez', 'Esmeralda', ['Mesero']),
+ ('Romina', 'Esmeralda', ['Garrotero']),
+ ('Joshua', 'Esmeralda', ['Garrotero']),
+ ('Paul', 'Sophia', ['Mesero']),
+ ('Marlene', 'Sophia', ['Barra']),
+ ('Mariana', 'Sophia', ['Puerta'])]
+
+def default_data():
+    """Sesión nueva con personal de la hoja, sin inventar eventos ni pagos."""
+    data=empty_state()
+    for index,(name,casino,roles) in enumerate(DEFAULT_PERSONNEL,1):
+        data['personnel'].append({'id':f'calderon_personal_{index:03d}','name':name,
+            'role':roles[0],'roles':roles[:],'casino':casino,'active':True})
+    return validate(data)
+
 
 def demo_data(now=None):
     now=now or today();data=empty_state()
