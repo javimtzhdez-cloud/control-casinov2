@@ -222,11 +222,11 @@ def week_window(reference=None):
     monday=reference-timedelta(days=reference.weekday())
     return monday,monday+timedelta(days=7),monday+timedelta(days=14)
 
-def prepare_week(snapshot,reference=None,week_offset=1):
+def prepare_week(snapshot,reference=None,week_offset=1,event_ids=None,preserve_existing=False):
     """Completa planes de la próxima semana sin duplicar; todo o ningún cambio."""
     data=deepcopy(snapshot);monday,_,_=week_window(reference)
     start=monday+timedelta(days=7*week_offset);end=start+timedelta(days=7)
-    events=sorted([e for e in data['events'] if str(start)<=e['startDate']<str(end) and not e['completed']],key=lambda e:(e['startDate'],e['startTime'],e['casinoId']))
+    events=sorted([e for e in data['events'] if str(start)<=e['startDate']<str(end) and not e['completed'] and (event_ids is None or str(e['id']) in event_ids)],key=lambda e:(e['startDate'],e['startTime'],e['casinoId']))
     for event in events:
         assigned=[a for a in data['assignments'] if str(a['eventId'])==str(event['id'])]
         people={str(p['id']):p for p in data['personnel']}
@@ -234,13 +234,14 @@ def prepare_week(snapshot,reference=None,week_offset=1):
             matching=[a for a in data['assignments'] if str(a['eventId'])==str(event['id']) and a.get('role',people[str(a['personId'])]['role'])==need['role']]
             def paid(a): return sum(p['amount'] for p in data['staffPayments'] if str(p['assignmentId'])==str(a['id']))
             excess=len(matching)-need['count']
-            if excess>0:
+            if excess>0 and not preserve_existing:
                 removable=[a for a in reversed(matching) if not paid(a)]
                 if len(removable)<excess: raise ValueError(f"{event['name']}: hay turnos con anticipos; no se pueden quitar. No se guardó ningún cambio semanal.")
                 remove={a['id'] for a in removable[:excess]}
                 data['assignments']=[a for a in data['assignments'] if a['id'] not in remove]
                 matching=[a for a in matching if a['id'] not in remove]
             for assignment in matching:
+                if preserve_existing: continue
                 if assignment['payCents']>0 and paid(assignment)>=assignment['payCents']: continue
                 if need['payCents']<paid(assignment): raise ValueError('La nueva paga sería menor que los anticipos entregados. No se guardó ningún cambio semanal.')
                 assignment['payCents']=need['payCents']
@@ -253,7 +254,8 @@ def prepare_week(snapshot,reference=None,week_offset=1):
 def prepare_envelopes(snapshot,reference=None):
     """Exige puestos mínimos y reparte meseros sin exceder tres mesas por persona."""
     original=validate(snapshot);_,start,end=week_window(reference)
-    targets=[e for e in original['events'] if str(start)<=e['startDate']<str(end) and not e['completed']]
+    reference=date.fromisoformat(reference) if isinstance(reference,str) else reference or today()
+    targets=[e for e in original['events'] if str(reference)<=e['startDate']<str(end) and not e['completed']]
     people={str(p['id']):p for p in original['personnel']}
     requirements={};plans={}
     for event in targets:
@@ -267,6 +269,8 @@ def prepare_envelopes(snapshot,reference=None):
             default_pay=next((a['payCents'] for a in shifts if a.get('role',people[str(a['personId'])]['role'])==role),50000)
             need=old.get(role,{})
             count=req['preferredWaiters'] if role=='Mesero' else max(FIXED_STAFF.get(role,0),need.get('count',sum(a.get('role',people[str(a['personId'])]['role'])==role for a in shifts)))
+            if event['startDate']<str(start):
+                count=max(count,sum(a.get('role',people[str(a['personId'])]['role'])==role for a in shifts))
             plan.append({'role':role,'count':count,'payCents':PAY_RATES.get(role,need.get('payCents',default_pay))})
         plans[event['id']]=plan
     reduced=set();trimmed=set()
@@ -281,9 +285,12 @@ def prepare_envelopes(snapshot,reference=None):
                 existing=sum(str(a['eventId'])==str(event['id']) and a.get('role',people[str(a['personId'])]['role'])=='Mesero' for a in original['assignments'])
                 req=requirements[event['id']]
                 count=req['minimumWaiters'] if event['startDate'] in trimmed else max(req['minimumWaiters'],min(existing,req['preferredWaiters']))
+                if event['startDate']<str(start): count=max(count,existing)
                 next(n for n in event['staffing'] if n['role']=='Mesero')['count']=count
         try:
-            data=prepare_week(data,reference)
+            ids={str(e['id']) for e in targets}
+            data=prepare_week(data,reference,week_offset=0,event_ids=ids,preserve_existing=True)
+            data=prepare_week(data,reference,event_ids=ids)
             break
         except ValueError as error:
             cause=error
@@ -313,7 +320,24 @@ def prepare_envelopes(snapshot,reference=None):
     return validate(data)
 
 def weekly_notices(data,reference=None):
-    return [row for row in envelopes(data,reference) if row['deliveryEvent'] is None and row['upcoming']]
+    reference=date.fromisoformat(reference) if isinstance(reference,str) else reference or today()
+    end=week_window(reference)[2]
+    events={str(e['id']):e for e in data['events']}
+    rows=[]
+    for row in envelopes(data,reference):
+        if row['jobs']: continue
+        upcoming=[]
+        for assignment in data['assignments']:
+            if str(assignment['personId'])!=str(row['person']['id']): continue
+            event=events[str(assignment['eventId'])]
+            if event['completed'] or not str(reference)<=event['startDate']<str(end): continue
+            call=reporting_time(event)
+            upcoming.append({**event,'callDate':call['date'],'callTime':call['time'],
+                'assignedRole':assignment.get('role',row['person']['role'])})
+        if upcoming:
+            upcoming.sort(key=lambda e:e['startDate']+'T'+e['startTime'])
+            rows.append({**row,'upcoming':upcoming,'next':upcoming[0]})
+    return rows
 
 def envelopes(data,reference=None):
     reference=date.fromisoformat(reference) if isinstance(reference,str) else reference or today()

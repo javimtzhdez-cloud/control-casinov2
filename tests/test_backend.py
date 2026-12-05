@@ -227,7 +227,9 @@ def test_prepare_button_on_tuesday_does_not_pay_scheduled_weekend_work():
     ana=next(r for r in envelopes(prepared,'2026-11-17') if r['person']['id']=='ana')
     assert ana['amount']==0 and len(ana['jobs'])==0 and len(ana['upcoming'])==2
     assert ana['deliveryEvent']['startDate']=='2026-11-21'
-    assert [r['person']['id'] for r in weekly_notices(prepared,'2026-11-17')]==['beto']
+    notice_ids={r['person']['id'] for r in weekly_notices(prepared,'2026-11-17')}
+    assert {'ana','beto'}<=notice_ids
+    assert all(not r['jobs'] for r in weekly_notices(prepared,'2026-11-17'))
     assert prepare_envelopes(prepared,'2026-11-17')==prepared
     assert sum(len(g['envelopes']) for g in envelope_groups(prepared,'2026-11-17'))==0
     for event in prepared['events']:
@@ -515,3 +517,45 @@ def test_default_personnel_uses_sheet_names_multiple_roles_and_casino():
     first_id=s['personnel'][0]['id'];s['personnel'][0]['roles'].append('DJ')
     assert default_data()['personnel'][0]['roles']==['Maestro de ceremonias']
     assert default_data()['personnel'][0]['id']==first_id
+
+
+def test_prepare_includes_tomorrow_current_week_and_notices_without_future_pay():
+    with simulation_clock('2026-12-05'):
+        s=envelope_demo_data();event=s['events'][0]
+        event.update(startDate='2026-12-06',endDate='2026-12-06',completed=False)
+        s['events']=[event];s['assignments']=[];before=deepcopy(s)
+        out=prepare_envelopes(s,'2026-12-05')
+        assert len(out['assignments'])==12 and s==before
+        assert prepare_envelopes(out,'2026-12-05')==out
+        assert not any(r['jobs'] for r in envelopes(out,'2026-12-05'))
+        notices=weekly_notices(out,'2026-12-05')
+        assert len(notices)==12
+        assert all(r['upcoming'][0]['callTime']=='16:30' for r in notices)
+    with simulation_clock('2026-12-06'):
+        out['events'][0]['completed']=True
+        assert sum(r['amount'] for r in envelopes(out,'2026-12-06'))==406000
+        assert not weekly_notices(out,'2026-12-06')
+
+
+def test_current_week_existing_turn_is_kept_and_past_unconfirmed_is_not_assigned():
+    with simulation_clock('2026-12-05'):
+        s=envelope_demo_data();event=s['events'][0]
+        event.update(startDate='2026-12-06',endDate='2026-12-06',completed=False)
+        s['events']=[event];shifts=deepcopy(s['assignments'])
+        old=deepcopy(event);old.update(id=uid(),startDate='2026-12-04',endDate='2026-12-04')
+        s['events'].append(old)
+        out=prepare_envelopes(s,'2026-12-05')
+        assert out['assignments']==shifts
+        assert not any(a['eventId']==old['id'] for a in out['assignments'])
+
+
+def test_tomorrow_missing_poli_reports_error_and_does_not_save_partial_team():
+    with simulation_clock('2026-12-05'):
+        s=envelope_demo_data();event=s['events'][0]
+        event.update(startDate='2026-12-06',endDate='2026-12-06',completed=False)
+        s['events']=[event];s['assignments']=[]
+        for p in s['personnel']:
+            if p['role']=='Poli':p['active']=False
+        before=deepcopy(s)
+        with pytest.raises(ValueError,match='Poli'):prepare_envelopes(s,'2026-12-05')
+        assert s==before

@@ -228,6 +228,14 @@ No se ejecutó una conexión a tu proyecto Supabase ni se verificó su estado, p
 
 ## Roles y citación del personal
 
-El personal puede cubrir varios roles. La asignación automática revisa sus roles disponibles, casino habitual, rotación y conflictos de horario. Cada turno conserva el rol asignado y su tarifa: Barra $350, Limpieza/Baños $250 y Puerta $300. Si una persona trabaja un evento en Barra y otro en Baños, el sobre suma $600. No se interpretan las claves S ni V.
+El personal puede cubrir varios roles. La asignación automática revisa sus roles disponibles, casino habitual, rotación y conflictos de horario. Cada turno conserva el rol asignado y su tarifa: Barra $350, Limpieza/Baños $250 y Puerta $300. Si una persona trabaja un evento en Barra y otro en Baños, el sobre suma $600. S corresponde a Sonido/DJ y V a Puerta, igual que P.
 
 Los avisos de Sobres y Personal por avisar muestran la fecha y hora de citación, 90 minutos antes del inicio del evento, con el casino y rol de cada turno. Si la citación cae el día anterior, se muestra esa fecha.
+
+## Preparar sobres con un evento pendiente esta semana
+
+El botón completa también el equipo de los eventos pendientes desde hoy hasta el domingo de esta semana, además de planificar la siguiente. Conserva las personas, roles e importes de los turnos de esta semana ya asignados; no cambia eventos realizados ni asigna retroactivamente eventos anteriores sin confirmar.
+
+La sección **Sólo avisar** está visible en Sobres y se conserva también en Personal. Incluye a quienes tienen turnos pendientes en esta semana o la siguiente, pero ningún evento realizado que cobrar esta semana. Muestra nombre, evento, casino, rol y citación. No suma pagos futuros ni envía mensajes automáticamente.
+
+El resultado o cualquier error de preparación aparece junto al botón. Si falta un puesto obligatorio (por ejemplo, Poli) se indica el evento y el puesto; la preparación se cancela sin guardar asignaciones parciales. Cero sobres puede ser correcto antes de trabajar: al terminar el evento, confirma «Evento realizado» para incorporar su paga.

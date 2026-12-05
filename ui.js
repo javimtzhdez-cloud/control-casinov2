@@ -11,7 +11,7 @@ const root=parentElement.querySelector('#calderon-design');
   function snapshot(){return {version:2,personnel:JSON.parse(JSON.stringify(personnel)),events:states.flatMap(s=>s.events.map(e=>({...e,casinoId:s.id}))),assignments:JSON.parse(JSON.stringify(assignments)),staffPayments:JSON.parse(JSON.stringify(staffPayments))};}
   function command(type,extra={}){
     if(bridge.pending)return;
-    const id=nextKey();bridge.pending=id;bridge.pendingType=type;bridge.pendingLabel=extra.label;status('Guardando…');root.setAttribute('aria-busy','true');
+    const id=nextKey();bridge.pending=id;bridge.pendingType=type;bridge.pendingLabel=extra.label;status('Guardando…');if(type==='prepare_envelopes'){root.querySelector('#oc-prepare-result').textContent='Preparando personal y sobres…';}root.setAttribute('aria-busy','true');
     root.querySelectorAll('main, .oc-header').forEach(el=>{el.inert=true;});
     bridge.emit('command',{id,revision:bridge.revision,type,...extra});
   }
@@ -49,6 +49,7 @@ const root=parentElement.querySelector('#calderon-design');
     }
     if(reply.contractPdf){const a=root.querySelector('#oc-ready-contract');if(a){a.href='data:application/pdf;base64,'+reply.contractPdf;a.download=reply.filename;a.hidden=false;}}
     status(reply.ok?(reply.message||'Guardado'):reply.message,true===!reply.ok);
+    if(bridge.pendingType==='prepare_envelopes'){const result=root.querySelector('#oc-prepare-result');result.textContent=reply.message||'Preparación terminada.';result.classList.toggle('oc-sync-error',!reply.ok);}
   }
   root.__calderon={receive};
 
@@ -575,9 +576,9 @@ const root=parentElement.querySelector('#calderon-design');
   function requiredStaff(event){const people=Number(event.details?.personas)||0;const tables=Math.ceil(people/10);return {tables,Mesero:people?Math.max(1,Math.floor(people/20),Math.ceil(tables/3)):0,'Baños':1,'Barra':2,'Maestro de ceremonias':1,'Poli':1,'Puerta':1,'Cocina':2};}
   function renderWeeklyPlans(){
     const host=root.querySelector('#oc-weekly-plans');host.replaceChildren();const week=weekDates();
-    const upcoming=states.flatMap(s=>s.events).filter(e=>e.startDate>=week.next&&e.startDate<week.end&&!e.completed).sort((a,b)=>(a.startDate+a.startTime).localeCompare(b.startDate+b.startTime));
-    if(!upcoming.length){host.textContent='No hay eventos de la siguiente semana por asignar.';return;}
-    const help=document.createElement('p');help.className='oc-config-help';help.textContent='Cada evento exige 1 de Limpieza/Baños, 2 de Barra, 1 Maestro de ceremonias, 1 Poli, 1 de Puerta y 2 de Cocina. Los meseros se calculan con mesas de 10: un mesero por cada 20 personas, redondeando hacia abajo; las mesas sobrantes se reparten hasta un máximo de 3 por mesero. Si faltan meseros se permite ese mismo máximo. Ajusta la paga por turno; puedes agregar refuerzos en otros roles. Guarda las necesidades y pulsa Preparar sobres de esta semana el día que decidan; el botón asigna automáticamente los eventos de la siguiente semana; abrir esta sección no hace asignaciones. Si falta personal, se conserva todo sin cambios.';host.append(help);
+    const upcoming=states.flatMap(s=>s.events).filter(e=>e.startDate>=bridge.today&&e.startDate<week.end&&!e.completed).sort((a,b)=>(a.startDate+a.startTime).localeCompare(b.startDate+b.startTime));
+    if(!upcoming.length){host.textContent='No hay eventos pendientes de esta semana ni de la siguiente por asignar.';return;}
+    const help=document.createElement('p');help.className='oc-config-help';help.textContent='Cada evento exige 1 de Limpieza/Baños, 2 de Barra, 1 Maestro de ceremonias, 1 Poli, 1 de Puerta y 2 de Cocina. Los meseros se calculan con mesas de 10: un mesero por cada 20 personas, redondeando hacia abajo; las mesas sobrantes se reparten hasta un máximo de 3 por mesero. Si faltan meseros se permite ese mismo máximo. Ajusta la paga por turno; puedes agregar refuerzos en otros roles. Guarda las necesidades y pulsa Preparar sobres de esta semana el día que decidan; el botón completa el personal pendiente desde hoy hasta el final de la siguiente semana, respetando los turnos de esta semana ya asignados; abrir esta sección no hace asignaciones. Si falta personal, se conserva todo sin cambios.';host.append(help);
     upcoming.forEach(event=>{
       const details=document.createElement('details');const title=document.createElement('summary');title.textContent=(event.startDate<week.next?'Esta semana · ':'Próxima semana · ')+event.name+' · '+states[event.casinoId-1].name+' · '+dateLabel(event.startDate)+(event.details?.personas?' · '+requiredStaff(event).tables+' mesas':' · Falta número de personas');details.append(title);const assigned=assignments.filter(a=>String(a.eventId)===String(event.id)&&a.role==='Mesero').length;const note=document.createElement('p');note.className='oc-config-help';note.textContent='Meseros asignados: '+assigned+' · Objetivo normal: '+requiredStaff(event).Mesero+'. La preparación exige cubrir todos los eventos sin exceder 3 mesas por mesero.';details.append(note);
       const form=document.createElement('form');form.className='oc-booking';
@@ -603,14 +604,22 @@ const root=parentElement.querySelector('#calderon-design');
         });table.append(body);section.append(table);
       }host.append(section);
     });
-    root.querySelector('#oc-envelopes-demo').hidden=true;root.querySelector('#oc-envelopes-count').textContent=envelopes.length+' sobres';root.querySelector('#oc-envelopes-total').textContent='Total de sobres: '+currency(envelopes.reduce((sum,e)=>sum+e.amount,0));root.querySelector('#oc-envelopes-empty').hidden=envelopes.length>0;
+    root.querySelector('#oc-envelopes-demo').hidden=true;root.querySelector('#oc-envelopes-count').textContent=envelopes.length+' sobres';root.querySelector('#oc-envelopes-total').textContent='Total de sobres: '+currency(envelopes.reduce((sum,e)=>sum+e.amount,0));const pending=states.flatMap(s=>s.events).filter(e=>!e.completed&&e.startDate>=week.start&&e.startDate<week.next);const empty=root.querySelector('#oc-envelopes-empty');empty.hidden=envelopes.length>0;empty.textContent=pending.length?'Todavía no hay eventos confirmados como realizados esta semana. Preparar asigna al personal; el pago aparece al confirmar el evento al terminar.':'No hay eventos trabajados para pagar esta semana.';renderOnlyNotices();
     root.querySelector('#oc-envelopes-note').textContent='Se paga únicamente lo ya trabajado en la semana 1. Los eventos de la semana 2 son sólo información para escribir en el sobre y no se suman al dinero. Confirma cada evento como realizado al terminar.';
   }
+  function onlyNoticeRows(){
+    const week=weekDates();return envelopeRows().filter(e=>!e.jobs.length).map(row=>{
+      const future=assignments.filter(a=>String(a.personId)===String(row.person.id)).map(a=>{const event=eventById(a.eventId);return {...event,assignedRole:a.role||row.person.role};}).filter(e=>!e.completed&&e.startDate>=bridge.today&&e.startDate<week.end).sort((a,b)=>(a.startDate+a.startTime).localeCompare(b.startDate+b.startTime));
+      return {...row,future};
+    }).filter(row=>row.future.length);
+  }
+  function renderNoticeList(host,rows){
+    host.replaceChildren();if(!rows.length){host.textContent='No hay personal por avisar. Primero prepara la asignación; si falta algún rol, corrígelo en Personal.';return;}
+    rows.forEach(e=>{const row=document.createElement('div');row.className='oc-payment-row';const name=document.createElement('strong');name.textContent=e.person.name;row.append(name);e.future.forEach(n=>{const when=document.createElement('p');when.textContent=n.name+' · '+staffNotice(n);row.append(when);});host.append(row);});
+  }
+  function renderOnlyNotices(){const rows=onlyNoticeRows();root.querySelector('#oc-only-notify-panel summary').textContent='Sólo avisar · '+rows.length+' personas';renderNoticeList(root.querySelector('#oc-only-notify-list'),rows);}
   function renderStaffTools(){
-    renderWeeklyPlans();
-    const notices=root.querySelector('#oc-notify-list');notices.replaceChildren();const rows=envelopeRows();const toNotify=rows.filter(e=>!e.deliveryEvent&&e.future.length);root.querySelector('#oc-notify-panel').querySelector('summary').textContent='Personal por avisar · '+toNotify.length+' personas';
-    if(!toNotify.length)notices.textContent='No hay personal adicional por avisar.';
-    toNotify.forEach(e=>{const row=document.createElement('div');row.className='oc-payment-row';const name=document.createElement('strong');name.textContent=e.person.name;row.append(name);e.future.forEach(n=>{const when=document.createElement('p');when.textContent=n.name+' · '+staffNotice(n);row.append(when);});notices.append(row);});
+    renderWeeklyPlans();const rows=onlyNoticeRows();root.querySelector('#oc-notify-panel summary').textContent='Personal por avisar · '+rows.length+' personas';renderNoticeList(root.querySelector('#oc-notify-list'),rows);
   }
   function mountDelete(){
     const pane=root.querySelector('[data-config-pane=datos]');const button=document.createElement('button');button.type='button';button.className='oc-text-button';button.textContent='Eliminar evento capturado por error';

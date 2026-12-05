@@ -1,7 +1,7 @@
 {
   "private": true,
   "scripts": {
-    "test": "node tests/test_frontend.cjs && node tests/test_envelope_flow.cjs"
+    "test": "node tests/test_frontend.cjs && node tests/test_envelope_flow.cjs && node tests/test_current_week.cjs"
   },
   "devDependencies": {
     "jsdom": "31.0.1"

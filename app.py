@@ -112,8 +112,11 @@ if command and command.get('id')!=st.session_state.get('last_request'):
                 if base!=current_rev: raise Conflict('Otra persona actualizó los datos. Pulsa Actualizar y vuelve a entrar a Sobres.')
                 changed=prepare_envelopes(current)
                 if changed!=current: snapshot,revision=store.save(changed,base,request_id,actor)
-                missing=[e for e in changed['events'] if str(week_window()[1])<=e['startDate']<str(week_window()[2]) and not e['completed'] and not e.get('staffing')]
-                reply.update(ok=True,message=('Sobres de esta semana preparados. Próximos turnos actualizados.' if kind=='prepare_envelopes' else 'Asignación semanal actualizada.')+(' Hay eventos sin necesidades de personal: configúralas en Equipo necesario.' if missing else ''))
+                rows=rules.envelopes(changed)
+                total=sum(bool(r['jobs']) for r in rows)
+                notices=len(rules.weekly_notices(changed))
+                added=len(changed['assignments'])-len(current['assignments'])
+                reply.update(ok=True,message=f'Asignación revisada: {added} turnos nuevos. {total} sobres por eventos ya realizados y {notices} personas en Sólo avisar. Los eventos pendientes no generan pago hasta confirmarlos como realizados.')
             elif kind=='pdf':
                 if base!=revision: raise Conflict('Actualiza los datos antes de preparar el PDF.')
                 pdf=envelope_pdf(snapshot)
