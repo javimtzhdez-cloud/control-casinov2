@@ -164,7 +164,7 @@ def test_archived_people_keep_balances_and_are_not_auto_assigned():
     with pytest.raises(ValueError,match='inexistente'):validate(s)
 
 def test_edit_role_preserves_original_shift_role_and_pay():
-    s=weekly_fixture();s['personnel'][0].update(name='Ana editada',role='DJ',casino='Regina')
+    s=weekly_fixture();s['personnel'][0].update(name='Ana editada',role='DJ',roles=['DJ'],casino='Regina')
     changed=validate(s)
     assert changed['assignments'][0]['role']=='Mesero' and changed['assignments'][0]['payCents']==50000
     assert changed['personnel'][0]['name']=='Ana editada'
@@ -456,3 +456,43 @@ def test_simulation_clock_is_scoped_and_does_not_weaken_normal_future_guard():
     simulated=MemoryStore(s,simulation_date=future)
     assert simulated.read()[0]['events'][0]['completed']
     with pytest.raises(ValueError,match='futuro'):MemoryStore(s)
+
+
+@pytest.mark.parametrize('day,hour,expected',[
+ ('2026-12-12','18:30',{'date':'2026-12-12','time':'17:00'}),
+ ('2027-01-01','00:30',{'date':'2026-12-31','time':'23:00'})])
+def test_reporting_time_uses_citation_and_keeps_event(day,hour,expected):
+    event={'startDate':day,'startTime':hour};before=deepcopy(event)
+    assert reporting_time(event)==expected
+    assert event==before
+
+def test_multiple_roles_legacy_validation_and_per_shift_wages():
+    with simulation_clock(ENVELOPE_DEMO_DAY):
+        s=envelope_demo_data();person=s['personnel'][0]
+        person['role']='Barra';person['roles']=['Barra','Baños']
+        s['assignments']=[];s['events']=[s['events'][0]]
+        first=s['events'][0];first['completed']=False
+        second=deepcopy(first);second.update(id=uid(),startDate='2026-12-04',endDate='2026-12-04')
+        s['events'].append(second)
+        for other in s['personnel']:
+            if other['id']!=person['id']: other['active']=False
+        s=assign_auto(validate(s),first['id'],'Barra',1,35000)
+        # Only the same employee can cover this second role.
+        for other in s['personnel']:
+            if other['id']!=person['id']: other['active']=False
+        s=assign_auto(s,second['id'],'Baños',1,25000)
+        for e in s['events']: e['completed']=True
+        row=next(r for r in envelopes(validate(s),'2026-12-05') if r['person']['id']==person['id'])
+        assert row['amount']==60000 and row['eventCount']==2
+        assert {j['assignment']['role'] for j in row['jobs']}=={'Barra','Baños'}
+        legacy=deepcopy(s);legacy['personnel'][0].pop('roles')
+        assert validate(legacy)['personnel'][0]['roles']==['Barra']
+        s['personnel'][0]['roles']=['Barra','Limpieza']
+        with pytest.raises(ValueError,match='Roles'): validate(s)
+
+def test_upcoming_notices_have_citation_and_actual_assigned_role():
+    with simulation_clock(ENVELOPE_DEMO_DAY):
+        s=prepare_envelopes(envelope_demo_data(),'2026-12-05')
+        row=next(r for r in envelopes(s,'2026-12-05') if r['person']['role']=='Maestro de ceremonias')
+        assert [e['callTime'] for e in row['upcoming']]==['17:00','16:00']
+        assert all(e['assignedRole']=='Maestro de ceremonias' for e in row['upcoming'])

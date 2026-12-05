@@ -58,9 +58,10 @@
         <form id="oc-personnel-form">
           <div class="oc-personnel-fields">
             <label>Nombre completo<input id="oc-person-name" name="nombre" type="text" maxlength="100" autocomplete="name" placeholder="Nombre y apellidos" required></label>
-            <label>Rol<select name="rol" required><option value="">Seleccionar rol</option></select></label>
+            <label>Rol principal<select name="rol" required><option value="">Seleccionar rol</option></select></label>
             <label>Casino habitual<select name="casino" required><option value="">Seleccionar casino</option></select></label>
           </div>
+          <fieldset class="oc-extra-roles"><legend>Otros roles que puede cubrir</legend><p class="oc-config-help">Marca sólo las funciones que sabe realizar. Cada evento tendrá su propio rol y pago.</p><div id="oc-person-extra-roles"></div></fieldset>
           <p class="oc-personnel-error" id="oc-personnel-error" role="alert" hidden></p>
           <div class="oc-personnel-actions"><button type="submit" class="oc-primary oc-small-primary cursor-interaction">Guardar personal</button><button type="button" id="oc-cancel-personnel" class="oc-text-button cursor-interaction">Cancelar</button></div>
         </form>

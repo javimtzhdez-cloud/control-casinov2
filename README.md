@@ -2,7 +2,7 @@
 
 Diseño aprobado con logo, cabecera y cuatro secciones: Verificar disponibilidad, Lista de eventos, Personal y Sobres. Casinos: **Esmeralda, Sophia, Anakai y Regina**. Python 3.12 y Streamlit 1.67.0, con interfaz HTML/CSS/JavaScript conectada al servidor mediante Components v2.
 
-**Esta actualización incluye las cuatro mejoras solicitadas. No se ha publicado en tu cuenta.**
+El repositorio incluye los cambios de sobres semanales, citación y roles por turno.
 
 ## Actualizar tu repositorio actual
 
@@ -36,7 +36,7 @@ Activa el interruptor superior **Ver prueba de sobres: sábado 5 y próxima sema
 | 2 | Sábado 12/12/2026, 6:30 p. m. a 11:30 p. m. | Anakai | 100 invitados; equipo por asignar |
 | 2 | Domingo 13/12/2026, 5:30 p. m. a 10:30 p. m. | Anakai | 100 invitados; equipo por asignar |
 
-La vista abre en Sobres. Pulsa **Preparar sobres de esta semana**: asignará automáticamente los eventos de Anakai, sin duplicados, según roles mínimos, mesas, casino habitual y rotación reciente. La lista de Esmeralda contiene 12 sobres y $4,060 por el trabajo simulado de la semana 1. Por ejemplo, el maestro de ceremonias recibe $500 por hoy y sus dos próximos turnos de Anakai aparecen sólo como avisos. Los meseros reciben $320 por el evento de hoy.
+La vista abre en Sobres. Pulsa **Preparar sobres de esta semana**: asignará automáticamente los eventos de Anakai, sin duplicados, según roles mínimos, mesas, casino habitual y rotación reciente. La lista de Esmeralda contiene 12 sobres y $4,060 por el trabajo simulado de la semana 1. Por ejemplo, el maestro de ceremonias recibe $500 por hoy y sus dos próximos turnos de Anakai aparecen sólo como avisos, con citación a las 5:00 p. m. del sábado y 4:00 p. m. del domingo. La citación es 90 minutos antes del inicio; los calendarios y el contrato conservan la hora real del evento. Los meseros reciben $320 por el evento de hoy.
 
 Volver a pulsar el botón conserva la asignación ya confirmada. En Personal puedes consultar los empleados que sólo trabajan la siguiente semana para avisarles por mensaje. En **Respaldo y pruebas → Reiniciar ejemplo de sobres** vuelve al escenario inicial.
 
@@ -57,9 +57,9 @@ En los guardados debe aparecer **Guardado** en la cabecera. Si aparece un confli
 ### 1. Personal
 
 - Entra a **Personal → Agregar personal**.
-- Escribe nombre, uno de los nueve roles y casino habitual.
+- Escribe nombre, rol principal y casino habitual. Marca también los otros roles que puede cubrir. Limpieza/Baños (L) es un solo puesto; Barra es B y Puerta es P.
 - Guarda y comprueba que aparece en el directorio y que la cabecera confirma el guardado.
-- Cada fila tiene **Editar** para cambiar nombre, rol y casino, y **Eliminar**.
+- Cada fila tiene **Editar** para cambiar nombre, roles y casino, y **Eliminar**. Cambiar los roles disponibles no modifica el rol ni el pago de turnos ya asignados.
 - Si hay historial, Eliminar da de baja a la persona y conserva turnos y pagos. Libera sus turnos futuros sin anticipos; los turnos con dinero registrado se conservan. Una persona dada de baja no recibe nuevas asignaciones automáticas.
 - Los roles son Mesero, Maestro de ceremonias, DJ, Cocina, Baños, Poli, Puerta, Barra y Garrotero.
 
@@ -221,3 +221,9 @@ No se ejecutó una conexión a tu proyecto Supabase ni se verificó su estado, p
 
 - Información contractual de Profeco: https://www.gob.mx/profeco/articulos/tuviste-que-cancelar-un-banquete
 - Registro obligatorio de contratos de adhesión: https://rpca.profeco.gob.mx/informacion.html
+
+## Roles y citación del personal
+
+El personal puede cubrir varios roles. La asignación automática revisa sus roles disponibles, casino habitual, rotación y conflictos de horario. Cada turno conserva el rol asignado y su tarifa: Barra $350, Limpieza/Baños $250 y Puerta $300. Si una persona trabaja un evento en Barra y otro en Baños, el sobre suma $600. No se interpretan las claves S ni V.
+
+Los avisos de Sobres y Personal por avisar muestran la fecha y hora de citación, 90 minutos antes del inicio del evento, con el casino y rol de cada turno. Si la citación cae el día anterior, se muestra esa fecha.

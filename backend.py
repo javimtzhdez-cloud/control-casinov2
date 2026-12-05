@@ -12,6 +12,8 @@ import re
 
 CASINOS=['Esmeralda','Sophia','Anakai','Regina']
 ROLES=['Mesero','Maestro de ceremonias','DJ','Cocina','Baños','Poli','Puerta','Barra','Garrotero']
+ROLE_LABELS={'Baños':'Limpieza / Baños (L)','Barra':'Barra (B)','Puerta':'Puerta (P)'}
+
 MEATS=['Lomo natural','Lomo mechado','Pastel de carne','Pollo Florentina (+$15.00 extra)','Pollo con vegetales (+$15.00 extra)']
 SALSA=['Greiby de champiñón','Crema de almendras','Crema de poblano','Salsa de almendras','Salsa chipotle','Salsa Teriyaki']
 PREMIUM=set(MEATS[3:])
@@ -67,6 +69,10 @@ def schedule(day,start):
     begin=datetime.fromisoformat(day+'T'+start);end=begin+timedelta(hours=5)
     return end.date().isoformat(),end.strftime('%H:%M')
 
+def reporting_time(event):
+    call=datetime.fromisoformat(event['startDate']+'T'+event['startTime'])-timedelta(minutes=90)
+    return {'date':call.date().isoformat(),'time':call.strftime('%H:%M')}
+
 def pricing(details):
     if not details.get('personas') or str(details.get('precioPersona',''))=='': return None
     count=integer(details['personas'],1,10000);unit=cents(details['precioPersona'])
@@ -109,7 +115,9 @@ def validate(raw, now=None):
         name=text(p.get('name'),100)
         if not name or p.get('role') not in ROLES or p.get('casino') not in CASINOS: raise ValueError('Nombre, rol o casino de personal inválido.')
         if not isinstance(p.get('active',True),bool): raise ValueError('Estatus de personal inválido.')
-        out['personnel'].append({'id':take_id(p),'name':name,'role':p['role'],'casino':p['casino'],'active':p.get('active',True)})
+        roles=p.get('roles',[p['role']])
+        if not isinstance(roles,list) or not roles or len(roles)>len(ROLES) or any(r not in ROLES for r in roles) or len(set(roles))!=len(roles) or p['role'] not in roles: raise ValueError('Roles del personal inválidos.')
+        out['personnel'].append({'id':take_id(p),'name':name,'role':p['role'],'roles':roles[:],'casino':p['casino'],'active':p.get('active',True)})
     people={p['id']:p for p in out['personnel']}
     for e in raw['events']:
         if not isinstance(e,dict): raise ValueError('Evento inválido.')
@@ -198,13 +206,13 @@ def assign_auto(snapshot,event_id,role,count,pay):
         cutoff=str(date.fromisoformat(event['startDate'])-timedelta(days=14))
         history=[event_map[str(a['eventId'])] for a in data['assignments'] if str(a['personId'])==str(person['id']) and cutoff<=event_map[str(a['eventId'])]['startDate']<event['startDate']]
         if event['casinoId']==3:
-            return (person['casino']=='Anakai',sum(e['casinoId']==3 for e in history),len(history),person['name'].casefold())
-        return (person['casino']!=CASINOS[event['casinoId']-1],len(history),person['name'].casefold())
-    begin=datetime.fromisoformat(event['startDate']+'T'+event['startTime']);end=datetime.fromisoformat(event['endDate']+'T'+event['endTime'])
+            return (person['casino']=='Anakai',sum(e['casinoId']==3 for e in history),len(history),person['role']!=role,len(person.get('roles',[person['role']])),person['name'].casefold())
+        return (person['casino']!=CASINOS[event['casinoId']-1],len(history),person['role']!=role,len(person.get('roles',[person['role']])),person['name'].casefold())
+    begin=datetime.fromisoformat(event['startDate']+'T'+event['startTime'])-timedelta(minutes=90);end=datetime.fromisoformat(event['endDate']+'T'+event['endTime'])
     for a in data['assignments']:
         shift=event_map[str(a['eventId'])]
-        if begin<datetime.fromisoformat(shift['endDate']+'T'+shift['endTime']) and end>datetime.fromisoformat(shift['startDate']+'T'+shift['startTime']): busy.add(str(a['personId']))
-    available=sorted([p for p in data['personnel'] if p.get('active',True) and p['role']==role and str(p['id']) not in busy],key=rank)
+        if begin<datetime.fromisoformat(shift['endDate']+'T'+shift['endTime']) and end>datetime.fromisoformat(shift['startDate']+'T'+shift['startTime'])-timedelta(minutes=90): busy.add(str(a['personId']))
+    available=sorted([p for p in data['personnel'] if p.get('active',True) and role in p.get('roles',[p['role']]) and str(p['id']) not in busy],key=rank)
     if len(available)<count: raise InsufficientStaff(role,event_id,f'Faltan {count-len(available)} personas disponibles para {role}. No se asignó nadie.')
     for p in available[:count]: data['assignments'].append({'id':uid(),'personId':str(p['id']),'eventId':str(event_id),'payCents':pay,'role':role})
     return validate(data)
@@ -321,7 +329,9 @@ def envelopes(data,reference=None):
                 if e['completed']:
                     amount=PAY_RATES.get(a.get('role',person['role']),a['payCents'])
                     jobs.append({'assignment':a,'event':e,'earnedCents':amount,'balance':amount})
-            if not e['completed'] and str(next_start)<=e['startDate']<str(next_end): upcoming.append(e)
+            if not e['completed'] and str(next_start)<=e['startDate']<str(next_end):
+                call=reporting_time(e)
+                upcoming.append({**e,'callDate':call['date'],'callTime':call['time'],'assignedRole':a.get('role',person['role'])})
         upcoming.sort(key=lambda e:e['startDate']+'T'+e['startTime'])
         last=max(this_week,key=lambda e:(e['startDate'],e['startTime']),default=None)
         masters=[]

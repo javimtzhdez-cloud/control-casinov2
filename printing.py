@@ -84,7 +84,7 @@ def envelope_pdf(data, reference=None):
         p=row['person']; next_events=row['upcoming']
         labels.append(dict(nombre=p['name'],puesto=p['role'],casino=p['casino'],viernes=row['delivery'] or 'sin turno esta semana',total=row['amount'],
           trabajos=[dict(fecha=j['event']['startDate'],casino=CASINOS[j['event']['casinoId']-1],nombre=j['event']['name'],puesto=j['assignment'].get('role',p['role']),pago_centavos=j.get('earnedCents',j['assignment']['payCents']),pendiente=j['balance']) for j in row['jobs']],
-          proximos=[dict(fecha=nxt['startDate'],casino=CASINOS[nxt['casinoId']-1],nombre=nxt['name']+' · '+hour_label(nxt['startTime'])+' a '+hour_label(nxt['endTime'])+(' · día siguiente' if nxt['endDate']!=nxt['startDate'] else ''),tipo=nxt['type'],puesto=p['role']) for nxt in next_events]))
+          proximos=[dict(fecha=nxt.get('callDate',nxt['startDate']),casino=CASINOS[nxt['casinoId']-1],nombre=nxt['name']+' · Citación '+hour_label(nxt.get('callTime',nxt['startTime']))+' · Fin '+hour_label(nxt['endTime'])+(' · día siguiente' if nxt['endDate']!=nxt['startDate'] else ''),tipo=nxt['type'],puesto=nxt.get('assignedRole',p['role'])) for nxt in next_events]))
     return make_pdf(labels)
 
 
