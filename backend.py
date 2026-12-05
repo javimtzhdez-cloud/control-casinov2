@@ -9,7 +9,7 @@ import json
 import re
 
 CASINOS=['Esmeralda','Sophia','Anakai','Regina']
-ROLES=['Mesero','Maestro de ceremonias','DJ','Cocina','Baños','Poli','Puerta','Barra']
+ROLES=['Mesero','Maestro de ceremonias','DJ','Cocina','Baños','Poli','Puerta','Barra','Garrotero']
 MEATS=['Lomo natural','Lomo mechado','Pastel de carne','Pollo Florentina (+$15.00 extra)','Pollo con vegetales (+$15.00 extra)']
 SALSA=['Greiby de champiñón','Crema de almendras','Crema de poblano','Salsa de almendras','Salsa chipotle','Salsa Teriyaki']
 PREMIUM=set(MEATS[3:])
@@ -64,6 +64,8 @@ def pricing(details):
     meat=[details.get('carne')]+([details.get('carne2')] if combine else [])
     extra=(1500 if any(m in PREMIUM for m in meat) else 0)+(1000 if details.get('extraGuarnicion') else 0)
     return {'count':count,'unit':unit,'base':integer(count*unit),'extraUnit':extra,'extra':integer(count*extra),'total':integer(count*(unit+extra))}
+
+PAY_RATES={'Mesero':32000,'Garrotero':27000,'Baños':25000,'Cocina':30000,'DJ':50000,'Maestro de ceremonias':50000,'Puerta':30000,'Barra':35000,'Poli':30000}
 
 FIXED_STAFF={'Baños':1,'Barra':2,'Maestro de ceremonias':1,'Poli':1,'Puerta':1,'Cocina':2}
 
@@ -220,6 +222,7 @@ def prepare_week(snapshot,reference=None,week_offset=1):
                 data['assignments']=[a for a in data['assignments'] if a['id'] not in remove]
                 matching=[a for a in matching if a['id'] not in remove]
             for assignment in matching:
+                if assignment['payCents']>0 and paid(assignment)>=assignment['payCents']: continue
                 if need['payCents']<paid(assignment): raise ValueError('La nueva paga sería menor que los anticipos entregados. No se guardó ningún cambio semanal.')
                 assignment['payCents']=need['payCents']
             missing=need['count']-len(matching)
@@ -231,6 +234,16 @@ def prepare_week(snapshot,reference=None,week_offset=1):
 def prepare_envelopes(snapshot,reference=None):
     """Exige puestos mínimos y reparte meseros sin exceder tres mesas por persona."""
     original=validate(snapshot);start,_,end=week_window(reference)
+    event_map={str(e['id']):e for e in original['events']}
+    # Aplicar las tarifas actuales a sobres de estas dos semanas, conservando
+    # pagos entregados y todos los turnos de semanas anteriores.
+    for shift in original['assignments']:
+        event=event_map[str(shift['eventId'])];rate=PAY_RATES.get(shift['role'])
+        if rate is None or not str(start)<=event['startDate']<str(end): continue
+        paid=sum(p['amount'] for p in original['staffPayments'] if str(p['assignmentId'])==str(shift['id']))
+        if shift['payCents']>0 and paid>=shift['payCents']: continue
+        if paid>rate: raise ValueError(f"{event['name']}: el pago ya registrado supera la tarifa nueva de {shift['role']}. Revisa el turno en Personal. No se guardó ningún cambio.")
+        shift['payCents']=rate
     targets=[e for e in original['events'] if str(start)<=e['startDate']<str(end) and not e['completed']]
     people={str(p['id']):p for p in original['personnel']}
     requirements={};plans={}
@@ -245,7 +258,7 @@ def prepare_envelopes(snapshot,reference=None):
             default_pay=next((a['payCents'] for a in shifts if a.get('role',people[str(a['personId'])]['role'])==role),50000)
             need=old.get(role,{})
             count=req['preferredWaiters'] if role=='Mesero' else max(FIXED_STAFF.get(role,0),need.get('count',sum(a.get('role',people[str(a['personId'])]['role'])==role for a in shifts)))
-            plan.append({'role':role,'count':count,'payCents':need.get('payCents',default_pay)})
+            plan.append({'role':role,'count':count,'payCents':PAY_RATES.get(role,need.get('payCents',default_pay))})
         plans[event['id']]=plan
     reduced=set();trimmed=set()
     # Primero se intenta el servicio normal. Si falta personal, se reduce sólo
@@ -317,7 +330,7 @@ def envelopes(data,reference=None):
                 worker=next(p for p in data['personnel'] if str(p['id'])==str(shift['personId']))
                 if shift.get('role',worker['role'])=='Maestro de ceremonias': masters.append(worker['name'])
         if person.get('active',True) or jobs or upcoming:
-            result.append({'person':person,'amount':sum(j['balance'] for j in jobs),'jobs':jobs,'next':upcoming[0] if upcoming else None,'upcoming':upcoming,'delivery':last['endDate'] if last else None,'deliveryEvent':last,'deliveryCasinoId':last['casinoId'] if last else None,'masters':masters})
+            result.append({'person':person,'amount':sum(j['balance'] for j in jobs),'jobs':jobs,'eventCount':len(jobs),'next':upcoming[0] if upcoming else None,'upcoming':upcoming,'delivery':last['endDate'] if last else None,'deliveryEvent':last,'deliveryCasinoId':last['casinoId'] if last else None,'masters':masters})
     return result
 
 def envelope_groups(data,reference=None):
@@ -329,7 +342,7 @@ def envelope_groups(data,reference=None):
 def demo_data(now=None):
     now=now or today();data=empty_state()
     for i in range(40):
-        data['personnel'].append({'id':uid(),'name':f'Personal de prueba {i+1:02d}','role':ROLES[i%8],'casino':CASINOS[(i//8)%4]})
+        data['personnel'].append({'id':uid(),'name':f'Personal de prueba {i+1:02d}','role':ROLES[i%len(ROLES)],'casino':CASINOS[(i//len(ROLES))%4]})
     past=now-timedelta(days=8+(now.weekday()-5)%7)
     future=now+timedelta(days=(5-now.weekday())%7 or 7)
     for when,done in [(past,False),(future,False)]:
@@ -337,12 +350,12 @@ def demo_data(now=None):
             end_day,end_time=schedule(str(when),'20:00')
             details={'personas':'100','precioPersona':'250.00','carne':'Lomo natural','salsa':'Salsa chipotle','espagueti':'Blanco','guarnicion':'Puré de papa','combinar':False,'extraGuarnicion':False}
             eid=uid()
-            data['events'].append({'id':eid,'casinoId':cid,'name':'Evento de prueba · '+CASINOS[cid-1], 'type':'Boda', 'startDate':str(when),'startTime':'20:00','endDate':end_day,'endTime':end_time,'details':details,'payments':[],'completed':False,'staffing':[{'role':r,'count':1,'payCents':50000} for r in ROLES]})
+            data['events'].append({'id':eid,'casinoId':cid,'name':'Evento de prueba · '+CASINOS[cid-1], 'type':'Boda', 'startDate':str(when),'startTime':'20:00','endDate':end_day,'endTime':end_time,'details':details,'payments':[],'completed':False,'staffing':[{'role':r,'count':1,'payCents':PAY_RATES.get(r,50000)} for r in ROLES]})
             # Selección determinista y sin dobles turnos para esta fecha.
             for role in ROLES:
                 busy={a['personId'] for a in data['assignments'] if next(e for e in data['events'] if e['id']==a['eventId'])['startDate']==str(when)}
                 p=next(p for p in data['personnel'] if p['role']==role and p['id'] not in busy)
-                data['assignments'].append({'id':uid(),'personId':p['id'],'eventId':eid,'payCents':50000})
+                data['assignments'].append({'id':uid(),'personId':p['id'],'eventId':eid,'payCents':PAY_RATES.get(role,50000)})
             if when==past: data['events'][-1]['completed']=True
     data['staffPayments'].append({'id':uid(),'assignmentId':data['assignments'][0]['id'],'date':str(now),'amount':10000,'method':'Efectivo'})
     return validate(data,now)

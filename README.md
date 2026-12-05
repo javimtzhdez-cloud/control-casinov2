@@ -28,7 +28,7 @@ Si ves un error de archivo faltante, comprueba que todos los archivos anteriores
 
 ## Qué guarda el modo pruebas
 
-Se abre con **40 empleados ficticios, ocho eventos y 64 asignaciones**. Los nombres dicen “Personal de prueba”. No necesita cuentas, contraseñas ni Supabase.
+Se abre con **40 empleados ficticios, ocho eventos y 72 asignaciones**. Los nombres dicen “Personal de prueba”. No necesita cuentas, contraseñas ni Supabase.
 
 Los cambios pasan por el servidor y se conservan al cambiar de sección dentro de **esa sesión de Streamlit**. El modo pruebas no es almacenamiento permanente: cerrar la sesión, recargar perdiendo la conexión o reiniciar la aplicación puede reiniciar la demostración. Tampoco comparte datos entre distintos navegadores. No introduzcas información real en este modo.
 
@@ -41,11 +41,11 @@ En los guardados debe aparecer **Guardado** en la cabecera. Si aparece un confli
 ### 1. Personal
 
 - Entra a **Personal → Agregar personal**.
-- Escribe nombre, uno de los ocho roles y casino habitual.
+- Escribe nombre, uno de los nueve roles y casino habitual.
 - Guarda y comprueba que aparece en el directorio y que la cabecera confirma el guardado.
 - Cada fila tiene **Editar** para cambiar nombre, rol y casino, y **Eliminar**.
 - Si hay historial, Eliminar da de baja a la persona y conserva turnos y pagos. Libera sus turnos futuros sin anticipos; los turnos con dinero registrado se conservan. Una persona dada de baja no recibe nuevas asignaciones automáticas.
-- Los roles son Mesero, Maestro de ceremonias, DJ, Cocina, Baños, Poli, Puerta y Barra.
+- Los roles son Mesero, Maestro de ceremonias, DJ, Cocina, Baños, Poli, Puerta, Barra y Garrotero.
 
 ### 2. Disponibilidad y horarios
 
@@ -89,7 +89,7 @@ En los guardados debe aparecer **Guardado** en la cabecera. Si aparece un confli
 
 - **No hay selector de fecha.** La fecha de México determina la semana actual, de lunes a domingo, y la próxima semana completa. Puedes preparar los sobres el jueves.
 - Abrir Sobres sólo consulta las listas. El botón **Preparar sobres de esta semana** permite prepararlos cualquier día: martes, jueves, domingo, etc. Usa la semana de lunes a domingo que contiene la fecha actual de México.
-- Abre **Equipo necesario de esta semana y la siguiente**. Por cada evento revisa los mínimos automáticos y define la paga por rol. Guarda y luego pulsa **Preparar sobres de esta semana**: completa las asignaciones de ambas semanas, compara los nombres y recalcula los sobres. Guardar necesidades por sí solo no ejecuta el acomodo.
+- En **Personal**, abre **Equipo necesario de esta semana y la siguiente**. Por cada evento revisa los mínimos automáticos y define la paga por rol. Guarda y luego pulsa **Preparar sobres de esta semana**: completa las asignaciones de ambas semanas, compara los nombres y recalcula los sobres. Guardar necesidades por sí solo no ejecuta el acomodo.
 - Cada evento exige **1 Baños, 2 Barra, 1 Maestro de ceremonias, 1 Poli, 1 Puerta y 2 Cocina**. Puedes aumentar esos puestos, pero la preparación no permite reducirlos por debajo del mínimo. DJ es opcional.
 - Debes capturar el número de personas antes de preparar los sobres. Las mesas son de hasta 10 personas y se cuenta también la última mesa incompleta. El objetivo de meseros es uno por cada 20 personas, redondeando hacia abajo, con un mínimo de uno y los refuerzos indispensables para que nadie supere 3 mesas. Ejemplos: 45 personas → 5 mesas → 2 meseros; 55 → 6 mesas → 2; 60 → 6 mesas → normalmente 3; 75 → 8 mesas → 3.
 - Si falta personal, se permite hasta **3 mesas por mesero**. Para 60 personas, por ejemplo, pueden asignarse 2 meseros. Antes de añadir refuerzos se procura cubrir los mínimos de todos los eventos de esa fecha. El reparto conserva casino habitual y rotación reciente.
@@ -99,14 +99,29 @@ En los guardados debe aparecer **Guardado** en la cabecera. Si aparece un confli
 - Puedes corregir cantidades y paga de la próxima semana. Los turnos con anticipos no se eliminan ni pueden quedar con paga inferior a lo entregado. No se cambian los turnos de semanas anteriores.
 - Sobres muestra cuatro listas desplegables: **Esmeralda, Sophia, Anakai y Regina**. Cada una contiene los sobres con dinero pendiente que se entregarán en ese casino.
 - Un empleado aparece una sola vez, en el casino de su **último turno asignado de esta semana**, aunque trabaje en varios salones. No se usa su casino habitual ni el de sus eventos futuros para decidir la entrega.
-- La fila muestra nombre, todos los eventos de la próxima semana (fecha, horario AM/PM y casino) y el dinero adeudado por todos los turnos programados de esta semana, descontando anticipos y pagos. Se puede desplegar el desglose de esos turnos.
-- Se identifica al maestro de ceremonias asignado al último evento; si falta, se indica **Maestro de ceremonias por asignar**.
+- La fila muestra únicamente nombre, próximos eventos con fecha, horario y casino, cantidad de eventos que cubre el pago y monto del sobre. El importe suma los turnos programados de esta semana y descuenta anticipos y pagos; el número de eventos cuenta los turnos que conservan saldo en ese sobre.
 - Los hermanos escriben a mano **sólo el nombre y los próximos eventos** en el sobre, preparan el dinero y lo entregan al maestro de ceremonias para que lo reparta. El importe se consulta en pantalla; ya no se ofrece imprimir etiquetas en esta sección.
-- **Registrar pago al empleado** sirve cuando éste recibe el dinero. Pasar físicamente los sobres al maestro no marca los salarios como pagados.
-- Una persona con turnos esta semana conserva su fila incluso si ya se pagó todo; en ese caso muestra $0 pendiente y el botón de pago está deshabilitado. Un casino sin eventos o sin sobres pendientes conserva su lista y muestra la indicación correspondiente.
+- En **Personal → Registrar entrega de sobres** se registra el pago cuando el empleado recibe el dinero. Pasar físicamente los sobres al maestro no marca los salarios como pagados.
+- Una persona con turnos esta semana conserva su fila incluso si ya se pagó todo; en ese caso muestra $0 pendiente y no se ofrece un nuevo registro de entrega en Personal. Un casino sin eventos o sin sobres pendientes conserva su lista y muestra la indicación correspondiente.
 - Si preparas los sobres el martes, se incluyen las pagas programadas del viernes, sábado y domingo de esa misma semana aunque no se hayan realizado todavía. Es un importe previsto; vuelve a preparar si cambian los eventos. Preparar no marca turnos como realizados ni dinero como entregado.
-- Si alguien sólo trabaja la próxima semana aparece en **Personal por avisar**, con sus turnos para que Omar le envíe un mensaje manualmente. No se envían mensajes automáticamente. Si un empleado no trabaja la próxima semana, el espacio de próximos eventos del sobre queda en blanco.
-- Los saldos de semanas anteriores se conservan en **Saldos anteriores pendientes**, separados del total semanal.
+- Si alguien sólo trabaja la próxima semana aparece en **Personal → Personal por avisar**, con sus turnos para que Omar le envíe un mensaje manualmente. No se envían mensajes automáticamente. Si un empleado no trabaja la próxima semana, el espacio de próximos eventos del sobre queda en blanco.
+- Se quitó el apartado de saldos anteriores de la interfaz. Sus registros no se borran: se conservan en la base y en el respaldo. Sobres contiene solamente las cuatro listas y el botón de preparación; la configuración, avisos y registro de entregas se consultan en Personal.
+
+### Tarifas por persona y evento
+
+| Rol | Pago MXN |
+| --- | ---: |
+| Mesero | $320 |
+| Garrotero | $270 |
+| Baños | $250 |
+| Cocina | $300 |
+| DJ | $500 |
+| Maestro de ceremonias | $500 |
+| Puerta | $300 |
+| Barra | $350 |
+| Poli | $300 |
+
+Pulsa **Preparar sobres de esta semana** para recalcular las asignaciones pendientes con estas tarifas. Dos eventos de mesero suman $640 antes de anticipos. Las tarifas indicadas se aplican desde el servidor aunque un formulario envíe otro importe. No se reescriben turnos de semanas anteriores ni pagos ya liquidados. Si un anticipo registrado supera la tarifa nueva, la preparación se detiene para revisar ese turno sin descartar dinero registrado. Garrotero es un rol adicional: su cantidad se configura en Personal; no se inventa una cantidad obligatoria por evento.
 
 ### 7. Borrar un error de captura
 
@@ -175,7 +190,7 @@ npm test
 
 No necesitas Node.js para ejecutar la aplicación en Streamlit: sólo para esa prueba de desarrollo. El workflow incluido ejecuta ambas verificaciones en GitHub Actions. Las pruebas no necesitan ni modifican tu base real de Supabase.
 
-Se verificaron **62 pruebas de Python**, incluido el arranque de Streamlit y la recepción/validación de cambios enviados por el componente. Además se probó el recorrido de interfaz → reglas Python → respuesta: alta, edición y baja, precio, extras, cobro, contrato, asignación semanal, pago de nómina, agrupación de sobres por casino y rechazo de conflictos. Las pruebas de interfaz usan DOM simulado; no sustituyen revisar el enlace desplegado en tu teléfono.
+Se verificaron **66 pruebas de Python**, incluido el arranque de Streamlit y la recepción/validación de cambios enviados por el componente. Además se probó el recorrido de interfaz → reglas Python → respuesta: alta, edición y baja, precio, extras, cobro, contrato, asignación semanal, pago de nómina, agrupación de sobres por casino y rechazo de conflictos. Las pruebas de interfaz usan DOM simulado; no sustituyen revisar el enlace desplegado en tu teléfono.
 
 No se ejecutó una conexión a tu proyecto Supabase ni se verificó su estado, permisos o límites. Al activar compartido, prueba con un registro ficticio y recarga desde otro navegador para comprobar esa conexión.
 

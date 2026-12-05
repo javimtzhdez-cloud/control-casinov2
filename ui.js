@@ -41,6 +41,7 @@ const root=parentElement.querySelector('#calderon-design');
       else renderStaff();
     }
     if(!root.querySelector('[data-oc-panel=pagos]').hidden)renderEnvelopes();
+    if(!root.querySelector('[data-oc-panel=personal]').hidden)renderStaffTools();
     root.querySelector('#oc-ready-pdf').hidden=true;
     root.querySelector('#oc-ready-contract')?.setAttribute('hidden','');
     if(reply.pdf){
@@ -60,6 +61,7 @@ const root=parentElement.querySelector('#calderon-design');
     panels.forEach(panel=>{panel.hidden=panel.dataset.ocPanel!==page;});
     const activeRoute=page==='configurar'?'eventos':page;
     if(page==='pagos')renderEnvelopes();
+    if(page==='personal')renderStaffTools();
     if(page==='disponibilidad'||page==='eventos'){
       calendarMode=page;
       const mount=root.querySelector(page==='eventos'?'#oc-events-calendar-mount':'#oc-availability-calendar-mount');
@@ -501,7 +503,8 @@ const root=parentElement.querySelector('#calderon-design');
   }
 
   const personnel=[];
-  const personnelRoles=['Mesero','Maestro de ceremonias','DJ','Cocina','Baños','Poli','Puerta','Barra'];
+  const personnelRoles=['Mesero','Maestro de ceremonias','DJ','Cocina','Baños','Poli','Puerta','Barra','Garrotero'];
+  const personnelRates=data.rates||{};
   const personnelForm=root.querySelector('#oc-personnel-form'),personnelArea=root.querySelector('#oc-personnel-form-area'),addPersonnel=root.querySelector('#oc-add-personnel'),personnelError=root.querySelector('#oc-personnel-error');
   let editingPerson=null;
   personnelRoles.forEach(role=>{const option=document.createElement('option');option.value=role;option.textContent=role;personnelForm.elements.namedItem('rol').append(option);});
@@ -573,51 +576,38 @@ const root=parentElement.querySelector('#calderon-design');
     upcoming.forEach(event=>{
       const details=document.createElement('details');const title=document.createElement('summary');title.textContent=(event.startDate<week.next?'Esta semana · ':'Próxima semana · ')+event.name+' · '+states[event.casinoId-1].name+' · '+dateLabel(event.startDate)+(event.details?.personas?' · '+requiredStaff(event).tables+' mesas':' · Falta número de personas');details.append(title);const assigned=assignments.filter(a=>String(a.eventId)===String(event.id)&&a.role==='Mesero').length;const note=document.createElement('p');note.className='oc-config-help';note.textContent='Meseros asignados: '+assigned+' · Objetivo normal: '+requiredStaff(event).Mesero+'. La preparación exige cubrir todos los eventos sin exceder 3 mesas por mesero.';details.append(note);
       const form=document.createElement('form');form.className='oc-booking';
-      form.innerHTML=personnelRoles.map((role,i)=>{const required=requiredStaff(event);const need=event.staffing?.find(n=>n.role===role);const existing=assignments.filter(a=>String(a.eventId)===String(event.id)&&(a.role||personnel.find(p=>String(p.id)===String(a.personId))?.role)===role);return '<div class="oc-plan-row"><strong>'+safe(role)+'</strong><label>Personas<input type="number" min="'+(required[role]||0)+'" max="1000" name="count'+i+'" value="'+(role==='Mesero'?required.Mesero:Math.max(required[role]||0,need?.count??existing.length))+'" '+(role==='Mesero'?'readonly':'')+' required></label><label>Pago por turno (MXN)<input type="number" min="0" step="0.01" name="pay'+i+'" value="'+((need?.payCents??existing[0]?.payCents??50000)/100).toFixed(2)+'" required></label></div>';}).join('')+'<button class="oc-primary oc-small-primary" type="submit">Guardar necesidades de este evento</button><p role="alert"></p>';
+      form.innerHTML=personnelRoles.map((role,i)=>{const required=requiredStaff(event);const need=event.staffing?.find(n=>n.role===role);const existing=assignments.filter(a=>String(a.eventId)===String(event.id)&&(a.role||personnel.find(p=>String(p.id)===String(a.personId))?.role)===role);return '<div class="oc-plan-row"><strong>'+safe(role)+'</strong><label>Personas<input type="number" min="'+(required[role]||0)+'" max="1000" name="count'+i+'" value="'+(role==='Mesero'?required.Mesero:Math.max(required[role]||0,need?.count??existing.length))+'" '+(role==='Mesero'?'readonly':'')+' required></label><label>Pago por turno (MXN)<input type="number" min="0" step="0.01" name="pay'+i+'" value="'+((personnelRates[role]??need?.payCents??existing[0]?.payCents??50000)/100).toFixed(2)+'" '+(personnelRates[role]!==undefined?'readonly':'')+' required></label></div>';}).join('')+'<button class="oc-primary oc-small-primary" type="submit">Guardar necesidades de este evento</button><p role="alert"></p>';
       form.addEventListener('submit',e=>{e.preventDefault();try{const plan=personnelRoles.map((role,i)=>{const count=Number(form.elements['count'+i].value);if(!Number.isInteger(count)||count<0||count>1000)throw new Error('Cantidad inválida.');return {role,count,payCents:toCents(form.elements['pay'+i].value)};});event.staffing=plan;commit('Guardar necesidades de personal');}catch(err){form.querySelector('p').textContent=err.message;}});
       details.append(form);host.append(details);
     });
   }
   function renderEnvelopes(){
-    const week=weekDates();root.querySelector('#oc-week-range').textContent='Trabajo de esta semana: '+dateLabel(week.start)+' a '+dateLabel(isoDate(Number(week.next.slice(0,4)),Number(week.next.slice(5,7))-1,Number(week.next.slice(8,10))-1))+'. Próximos eventos: semana del '+dateLabel(week.next)+'.';
-    const host=root.querySelector('#oc-casino-envelopes');
-    const opened=new Set([...host.querySelectorAll('details[data-envelope-casino][open]')].map(d=>d.dataset.envelopeCasino));const first=!host.children.length;host.replaceChildren();
+    const week=weekDates();root.querySelector('#oc-week-range').textContent='Sobres de la semana del '+dateLabel(week.start)+'. Próximos turnos: semana del '+dateLabel(week.next)+'.';
+    const host=root.querySelector('#oc-casino-envelopes');const opened=new Set([...host.querySelectorAll('details[data-envelope-casino][open]')].map(d=>d.dataset.envelopeCasino));const first=!host.children.length;host.replaceChildren();
     const envelopes=envelopeRows().filter(e=>e.deliveryEvent);
     states.forEach(state=>{
-      const group=envelopes.filter(e=>e.deliveryCasinoId===state.id);const weekEvents=state.events.filter(e=>e.startDate>=week.start&&e.startDate<week.next);const subtotal=group.reduce((sum,e)=>sum+e.amount,0);
-      const section=document.createElement('details');section.className='oc-casino-envelopes';section.dataset.envelopeCasino=String(state.id);section.open=opened.has(String(state.id))||(first&&group.length>0);
+      const group=envelopes.filter(e=>e.deliveryCasinoId===state.id);const subtotal=group.reduce((sum,e)=>sum+e.amount,0);const section=document.createElement('details');section.className='oc-casino-envelopes';section.dataset.envelopeCasino=String(state.id);section.open=opened.has(String(state.id))||(first&&group.length>0);
       const summary=document.createElement('summary');const name=document.createElement('strong');name.textContent=state.name;const count=document.createElement('span');count.textContent=group.length+' '+(group.length===1?'sobre':'sobres')+' · '+currency(subtotal);summary.append(name,count);section.append(summary);
-      if(!group.length){const empty=document.createElement('p');empty.className='oc-casino-envelope-empty';empty.textContent=weekEvents.length?'No hay personal asignado para recibir sobres en este casino.':'No hay eventos esta semana en este casino.';section.append(empty);}
-      else{
-        const handoff=document.createElement('p');handoff.className='oc-casino-envelope-help';handoff.textContent='Preparar estos sobres para los maestros de ceremonias de '+state.name+'. Ellos los entregan a cada empleado al finalizar su último turno de la semana.';section.append(handoff);
-        const table=document.createElement('table');table.className='oc-envelopes-table';table.innerHTML='<caption class="oc-visually-hidden">Sobres para entregar en '+safe(state.name)+'</caption><thead><tr><th scope="col">Nombre del empleado</th><th scope="col">Próximos eventos · escribir en el sobre</th><th scope="col">Dinero por entregar</th></tr></thead>';
-        const body=document.createElement('tbody');body.className='oc-casino-envelope-rows';
-        group.forEach(e=>{
-          const tr=document.createElement('tr');tr.dataset.envelopePerson=e.person.id;
-          const name=document.createElement('td');name.dataset.label='Nombre del empleado';const title=document.createElement('strong');title.textContent=e.person.name;name.append(title);
-          const delivery=document.createElement('span');delivery.className='oc-envelope-date';delivery.textContent='Último turno: '+dateLabel(e.deliveryEvent.startDate)+' · '+e.deliveryEvent.name;name.append(delivery);
-          const masters=assignments.filter(a=>String(a.eventId)===String(e.deliveryEvent.id)&&(a.role||personnel.find(p=>String(p.id)===String(a.personId))?.role)==='Maestro de ceremonias').map(a=>personnel.find(p=>String(p.id)===String(a.personId))?.name).filter(Boolean);
-          const mc=document.createElement('span');mc.className='oc-envelope-date';mc.textContent=masters.length?'Entregar al maestro: '+masters.join(', '):'Maestro de ceremonias por asignar';name.append(mc);
-          const future=document.createElement('td');future.dataset.label='Próximos eventos';
-          e.future.forEach(n=>{const item=document.createElement('div');item.className='oc-envelope-next';const b=document.createElement('button');b.className='oc-envelope-event';b.type='button';b.textContent=n.name;b.addEventListener('click',()=>openEvent(states.find(s=>s.id===n.casinoId),n));const when=document.createElement('span');when.className='oc-envelope-date';when.textContent=dateLabel(n.startDate)+' · '+hourLabel(n.startTime)+' — '+hourLabel(n.endTime)+(n.endDate!==n.startDate?' (+1 día)':'')+' · '+states[n.casinoId-1].name;item.append(b,when);future.append(item);});
-          if(!e.future.length){future.textContent='';future.setAttribute('aria-label','Sin próximos eventos; dejar el sobre sólo con el nombre');}
-          const amount=document.createElement('td');amount.dataset.label='Dinero por entregar';amount.className='oc-envelope-money';const value=document.createElement('strong');value.textContent=currency(e.amount);amount.append(value);
-          const breakdown=document.createElement('details');breakdown.className='oc-envelope-breakdown';const label=document.createElement('summary');label.textContent='Ver turnos de esta semana';breakdown.append(label);e.jobs.forEach(j=>{const line=document.createElement('p');line.textContent=dateLabel(j.event.startDate)+' · '+states[j.event.casinoId-1].name+' · '+j.event.name+': '+currency(j.balance);breakdown.append(line);});amount.append(breakdown);
-          const pay=document.createElement('button');pay.type='button';pay.className='oc-text-button oc-register-envelope-payment';pay.textContent=e.jobs.length?'Registrar pago al empleado':'Pagos cubiertos';pay.disabled=!e.jobs.length;pay.addEventListener('click',()=>showStaffPayment(e,amount));amount.append(pay);tr.append(name,future,amount);body.append(tr);
+      if(!group.length){const empty=document.createElement('p');empty.className='oc-casino-envelope-empty';empty.textContent='No hay sobres para entregar en este casino esta semana.';section.append(empty);}
+      else{const table=document.createElement('table');table.className='oc-envelopes-table';table.innerHTML='<caption class="oc-visually-hidden">Sobres para '+safe(state.name)+'</caption><thead><tr><th scope="col">Empleado</th><th scope="col">Próximos eventos</th><th scope="col">Eventos que se pagan</th><th scope="col">Monto del sobre</th></tr></thead>';const body=document.createElement('tbody');body.className='oc-casino-envelope-rows';
+        group.forEach(e=>{const tr=document.createElement('tr');tr.dataset.envelopePerson=e.person.id;
+          const name=document.createElement('td');name.dataset.label='Empleado';name.textContent=e.person.name;
+          const future=document.createElement('td');future.dataset.label='Próximos eventos';e.future.forEach(n=>{const item=document.createElement('div');item.className='oc-envelope-next';const title=document.createElement('span');title.textContent=n.name;const when=document.createElement('span');when.className='oc-envelope-date';when.textContent=dateLabel(n.startDate)+' · '+hourLabel(n.startTime)+' — '+hourLabel(n.endTime)+(n.endDate!==n.startDate?' (+1 día)':'')+' · '+states[n.casinoId-1].name;item.append(title,when);future.append(item);});if(!e.future.length)future.setAttribute('aria-label','Sin próximos eventos; escribir sólo el nombre');
+          const events=document.createElement('td');events.dataset.label='Eventos que se pagan';events.className='oc-envelope-event-count';events.textContent=e.jobs.length+' '+(e.jobs.length===1?'evento':'eventos');
+          const amount=document.createElement('td');amount.dataset.label='Monto del sobre';amount.className='oc-envelope-money';amount.textContent=currency(e.amount);tr.append(name,future,events,amount);body.append(tr);
         });table.append(body);section.append(table);
       }host.append(section);
     });
-    root.querySelector('#oc-envelopes-demo').hidden=true;root.querySelector('#oc-envelopes-count').textContent=envelopes.length+' sobres por preparar';root.querySelector('#oc-envelopes-total').textContent='Dinero pendiente de esta semana: '+currency(envelopes.reduce((sum,e)=>sum+e.amount,0));root.querySelector('#oc-envelopes-empty').hidden=envelopes.length>0;
-    root.querySelector('#oc-envelopes-note').textContent='Pulsa Preparar sobres de esta semana el martes, jueves o cualquier día que decidan. El monto es el total previsto por TODOS sus turnos programados de lunes a domingo, menos anticipos y pagos. Actualiza si cambian los eventos. Un sobre por persona, en el casino de su último turno. Si no trabaja la siguiente semana, escribe sólo su nombre. Preparar o pasar sobres al maestro no registra pagos; regístralos al entregar el dinero al empleado.';
-    const notices=root.querySelector('#oc-notify-list');notices.replaceChildren();const toNotify=envelopeRows().filter(e=>!e.deliveryEvent&&e.future.length);root.querySelector('#oc-notify-panel').querySelector('summary').textContent='Personal por avisar · '+toNotify.length+' personas';
-    if(!toNotify.length){notices.textContent='No hay personal adicional por avisar.';}
-    else{const help=document.createElement('p');help.className='oc-config-help';help.textContent='Omar: estas personas no trabajan esta semana y no recibirán sobre. Avísales por mensaje sus turnos de la próxima semana.';notices.append(help);toNotify.forEach(e=>{const row=document.createElement('div');row.className='oc-payment-row';const name=document.createElement('strong');name.textContent=e.person.name;row.append(name);e.future.forEach(n=>{const when=document.createElement('p');when.textContent=n.name+' · '+dateLabel(n.startDate)+' · '+hourLabel(n.startTime)+' — '+hourLabel(n.endTime)+(n.endDate!==n.startDate?' (+1 día)':'')+' · '+states[n.casinoId-1].name;row.append(when);});notices.append(row);});}
-    renderWeeklyPlans();renderOlderBalances();
+    root.querySelector('#oc-envelopes-demo').hidden=true;root.querySelector('#oc-envelopes-count').textContent=envelopes.length+' sobres';root.querySelector('#oc-envelopes-total').textContent='Total de sobres: '+currency(envelopes.reduce((sum,e)=>sum+e.amount,0));root.querySelector('#oc-envelopes-empty').hidden=envelopes.length>0;
+    root.querySelector('#oc-envelopes-note').textContent='Importes de los turnos programados de esta semana, menos anticipos y pagos registrados. Si no tiene próximos eventos, escribe sólo su nombre. Preparar no registra entrega de dinero.';
   }
-  function renderOlderBalances(){
-    const host=root.querySelector('#oc-older-balances');host.replaceChildren();const week=weekDates();
-    personnel.forEach(person=>{const jobs=assignments.filter(a=>String(a.personId)===String(person.id)).map(a=>({assignment:a,event:eventById(a.eventId),balance:a.payCents-staffPaid(a.id)})).filter(j=>j.event.completed&&j.event.startDate<week.start&&j.balance>0);if(!jobs.length)return;const row=document.createElement('div');row.className='oc-payment-row';const label=document.createElement('span');label.textContent=person.name+' · '+currency(jobs.reduce((s,j)=>s+j.balance,0));const b=document.createElement('button');b.className='oc-text-button';b.type='button';b.textContent='Registrar pago anterior';b.addEventListener('click',()=>showStaffPayment({jobs},row));row.append(label,b);host.append(row);});
-    if(!host.children.length)host.textContent='Sin saldos anteriores pendientes.';
+  function renderStaffTools(){
+    renderWeeklyPlans();
+    const notices=root.querySelector('#oc-notify-list');notices.replaceChildren();const rows=envelopeRows();const toNotify=rows.filter(e=>!e.deliveryEvent&&e.future.length);root.querySelector('#oc-notify-panel').querySelector('summary').textContent='Personal por avisar · '+toNotify.length+' personas';
+    if(!toNotify.length)notices.textContent='No hay personal adicional por avisar.';
+    toNotify.forEach(e=>{const row=document.createElement('div');row.className='oc-payment-row';const name=document.createElement('strong');name.textContent=e.person.name;row.append(name);e.future.forEach(n=>{const when=document.createElement('p');when.textContent=n.name+' · '+dateLabel(n.startDate)+' · '+hourLabel(n.startTime)+' — '+hourLabel(n.endTime)+' · '+states[n.casinoId-1].name;row.append(when);});notices.append(row);});
+    const deliveries=root.querySelector('#oc-envelope-delivery');deliveries.replaceChildren();rows.filter(e=>e.deliveryEvent).forEach(e=>{const row=document.createElement('div');row.className='oc-payment-row';const title=document.createElement('span');title.textContent=e.person.name+' · '+currency(e.amount);const b=document.createElement('button');b.type='button';b.className='oc-text-button oc-register-envelope-payment';b.textContent=e.jobs.length?'Registrar entrega':'Sin importe por entregar';b.disabled=!e.jobs.length;b.addEventListener('click',()=>showStaffPayment(e,row));row.append(title,b);deliveries.append(row);});
+    if(!deliveries.children.length)deliveries.textContent='No hay sobres de esta semana para registrar.';
   }
   function showStaffPayment(row,cell){
     cell.querySelector('form')?.remove();const form=document.createElement('form');form.className='oc-booking';
