@@ -81,7 +81,13 @@ else:
 
 simulation_day=rules.ENVELOPE_DEMO_DAY if demo_enabled else None
 
-try: snapshot,revision=store.read()
+try:
+    snapshot,revision=store.read()
+    if mode=='pruebas' and not demo_enabled and not st.session_state.get('vigilante_roles_corrected'):
+        corrected=rules.correct_vigilante_roles(snapshot)
+        if corrected!=snapshot:
+            snapshot,revision=store.save(corrected,revision,'correct_vigilante_roles_v1',actor)
+        st.session_state['vigilante_roles_corrected']=True
 except Exception:
     st.error('La base no está disponible. Recarga cuando se restablezca; no se borraron registros.');st.stop()
 
@@ -139,7 +145,7 @@ if last_pdf.get('contractPdf'):
     st.download_button('Descargar contrato PDF',base64.b64decode(last_pdf['contractPdf']),file_name=last_pdf['filename'],mime='application/pdf')
 
 with st.expander('Lecturas de la hoja por revisar'):
-    st.caption('Se conservaron los nombres tal como se leen. Puedes corregirlos en Personal → Editar. En la hoja no hay un puesto identificado como Poli; debes registrar quién lo cubre antes de completar automáticamente el equipo obligatorio.')
+    st.caption('Se conservaron los nombres tal como se leen. Puedes corregirlos en Personal → Editar. V corresponde a Vigilante/Poli: Juan Carlos y Alejandro. P corresponde a Puerta.')
     st.write('David: confirmar la anotación junto a su nombre. Ernesto Gonzalez: confirmar si también cubre Barra; por ahora figura en Limpieza/Baños. Paul y Mariana: confirmar la lectura del nombre manuscrito. Algunas marcas de Esmeralda son tenues (Benito, Alicia, Andres y Jesus Alejandro).')
 
 with st.expander('Respaldo y pruebas'):

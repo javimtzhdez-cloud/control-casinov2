@@ -44,13 +44,13 @@ Esta demostración usa una sesión separada: no introduce eventos ficticios en l
 
 ## Qué guarda el modo pruebas
 
-Una sesión normal nueva abre con **51 registros predefinidos de la hoja**, con Esmeralda para los marcados en E y Sophia para el resto. Conserva varios cargos por persona (por ejemplo, Javier Martinez en Barra y Baños, y Viky en Mesero y Barra). Luis Real es Mesero de Sophia. S se interpreta como DJ/Sonido, V y P como Puerta, y L como Baños. Las lecturas dudosas se señalan en el apartado «Lecturas de la hoja por revisar»; se pueden corregir desde Personal.
+Una sesión normal nueva abre con **51 registros predefinidos de la hoja**, con Esmeralda para los marcados en E y Sophia para el resto. Conserva varios cargos por persona (por ejemplo, Javier Martinez en Barra y Baños, y Viky en Mesero y Barra). Luis Real es Mesero de Sophia. S se interpreta como DJ/Sonido, V como Vigilante/Poli y P como Puerta, y L como Baños. Las lecturas dudosas se señalan en el apartado «Lecturas de la hoja por revisar»; se pueden corregir desde Personal.
 
 El directorio inicial no inventa eventos, turnos ni pagos. La demostración del interruptor superior sigue siendo una sesión separada con empleados y eventos ficticios, para probar sobres sin atribuir trabajos falsos al personal real.
 
 Los cambios pasan por el servidor y se conservan al cambiar de sección dentro de **esa sesión de Streamlit**. El modo pruebas no es almacenamiento permanente: cerrar la sesión, recargar perdiendo la conexión o reiniciar la aplicación puede reiniciar los cambios. Tampoco comparte cambios entre distintos navegadores; cada sesión empieza con el mismo directorio predefinido. Para conservar y compartir las modificaciones, configura el modo compartido.
 
-No se encontró personal identificado como Poli en la hoja. No se inventa ese cargo ni se convierte automáticamente a los de Puerta en Poli; registra quién lo cubre para completar las necesidades obligatorias.
+V es Vigilante/Poli ($300 por evento): Juan Carlos y Alejandro. P es Puerta ($300), un puesto distinto. La actualización corrige las dos fichas predefinidas que anteriormente tenían V como Puerta; conserva las asignaciones y pagos ya registrados.
 
 Abajo, en **Respaldo y pruebas**, puedes descargar el JSON completo. Para probar una base vacía, confirma la casilla y pulsa **Vaciar pruebas**. Para importar un respaldo, primero la base debe estar vacía. El JSON no contiene contraseñas. No lo subas a un repositorio si contiene información real.
 
@@ -228,7 +228,7 @@ No se ejecutó una conexión a tu proyecto Supabase ni se verificó su estado, p
 
 ## Roles y citación del personal
 
-El personal puede cubrir varios roles. La asignación automática revisa sus roles disponibles, casino habitual, rotación y conflictos de horario. Cada turno conserva el rol asignado y su tarifa: Barra $350, Limpieza/Baños $250 y Puerta $300. Si una persona trabaja un evento en Barra y otro en Baños, el sobre suma $600. S corresponde a Sonido/DJ y V a Puerta, igual que P.
+El personal puede cubrir varios roles. La asignación automática revisa sus roles disponibles, casino habitual, rotación y conflictos de horario. Cada turno conserva el rol asignado y su tarifa: Barra $350, Limpieza/Baños $250 y Puerta $300. Si una persona trabaja un evento en Barra y otro en Baños, el sobre suma $600. S corresponde a Sonido/DJ, V a Vigilante/Poli y P a Puerta.
 
 Los avisos de Sobres y Personal por avisar muestran la fecha y hora de citación, 90 minutos antes del inicio del evento, con el casino y rol de cada turno. Si la citación cae el día anterior, se muestra esa fecha.
 

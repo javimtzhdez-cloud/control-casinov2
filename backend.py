@@ -12,7 +12,7 @@ import re
 
 CASINOS=['Esmeralda','Sophia','Anakai','Regina']
 ROLES=['Mesero','Maestro de ceremonias','DJ','Cocina','Baños','Poli','Puerta','Barra','Garrotero']
-ROLE_LABELS={'Baños':'Limpieza / Baños (L)','Barra':'Barra (B)','Puerta':'Puerta (P / V)','DJ':'Sonido / DJ (S)'}
+ROLE_LABELS={'Baños':'Limpieza / Baños (L)','Barra':'Barra (B)','Puerta':'Puerta (P)','Poli':'Vigilante / Poli (V)','DJ':'Sonido / DJ (S)'}
 
 MEATS=['Lomo natural','Lomo mechado','Pastel de carne','Pollo Florentina (+$15.00 extra)','Pollo con vegetales (+$15.00 extra)']
 SALSA=['Greiby de champiñón','Crema de almendras','Crema de poblano','Salsa de almendras','Salsa chipotle','Salsa Teriyaki']
@@ -375,7 +375,7 @@ def envelope_groups(data,reference=None):
     return [{'id':cid,'name':name,'events':[e for e in data['events'] if e['casinoId']==cid and str(start)<=e['startDate']<str(end)],'envelopes':[row for row in rows if row['jobs'] and row['deliveryEvent'] is not None and row['deliveryCasinoId']==cid]} for cid,name in enumerate(CASINOS,1)]
 
 # Directorio solicitado a partir de la hoja. Las claves de turno S y V se
-# normalizan a DJ y Puerta; L corresponde al mismo puesto que Baños.
+# normalizan a DJ y Poli; L corresponde al mismo puesto que Baños.
 DEFAULT_PERSONNEL = [('Raul Mercado', 'Esmeralda', ['Maestro de ceremonias']),
  ('Benito Marquez', 'Esmeralda', ['Maestro de ceremonias']),
  ('Diego Ramirez', 'Sophia', ['Maestro de ceremonias']),
@@ -393,8 +393,8 @@ DEFAULT_PERSONNEL = [('Raul Mercado', 'Esmeralda', ['Maestro de ceremonias']),
  ('Viky', 'Esmeralda', ['Mesero', 'Barra']),
  ('Ernesto Gonzalez', 'Sophia', ['Baños']),
  ('Javier Martinez', 'Esmeralda', ['Baños', 'Barra']),
- ('Juan Carlos', 'Sophia', ['Puerta']),
- ('Alejandro', 'Esmeralda', ['Puerta']),
+ ('Juan Carlos', 'Sophia', ['Poli']),
+ ('Alejandro', 'Esmeralda', ['Poli']),
  ('Oswaldo Gomez', 'Sophia', ['Mesero']),
  ('Luis Real', 'Sophia', ['Mesero']),
  ('Omar Ramirez', 'Esmeralda', ['Mesero']),
@@ -434,6 +434,18 @@ def default_data():
     for index,(name,casino,roles) in enumerate(DEFAULT_PERSONNEL,1):
         data['personnel'].append({'id':f'calderon_personal_{index:03d}','name':name,
             'role':roles[0],'roles':roles[:],'casino':casino,'active':True})
+    return validate(data)
+
+
+def correct_vigilante_roles(snapshot):
+    """Corrige únicamente las dos fichas predefinidas que tenían V como Puerta."""
+    data=deepcopy(snapshot)
+    corrections={f'calderon_personal_{i:03d}':name for i,(name,_,_) in enumerate(DEFAULT_PERSONNEL,1)
+        if name in {'Juan Carlos','Alejandro'}}
+    for person in data['personnel']:
+        if corrections.get(str(person['id']))!=person['name']: continue
+        if person['role']=='Puerta' and person.get('roles',['Puerta'])==['Puerta']:
+            person.update(role='Poli',roles=['Poli'])
     return validate(data)
 
 

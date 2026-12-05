@@ -508,7 +508,9 @@ def test_default_personnel_uses_sheet_names_multiple_roles_and_casino():
     assert set(people['Javier Martinez']['roles'])=={'Barra','Baños'}
     assert set(people['Viky']['roles'])=={'Mesero','Barra'}
     assert people['Cesar Diaz']['role']=='DJ'
-    assert people['Alejandro']['role']=='Puerta'
+    assert people['Alejandro']['role']=='Poli'
+    assert people['Juan Carlos']['role']=='Poli'
+    assert people['Oscar Figueroa']['role']=='Puerta'
     assert people['Javier Martinez']['casino']=='Esmeralda'
     assert people['Lola Gamez']['casino']=='Esmeralda'
     assert people['Elizabeth Martinez']['casino']=='Sophia'
@@ -559,3 +561,31 @@ def test_tomorrow_missing_poli_reports_error_and_does_not_save_partial_team():
         before=deepcopy(s)
         with pytest.raises(ValueError,match='Poli'):prepare_envelopes(s,'2026-12-05')
         assert s==before
+
+
+def test_vigilante_correction_only_updates_known_seed_cards_and_keeps_turn_history():
+    data=default_data()
+    for person in data['personnel']:
+        if person['name'] in {'Alejandro','Juan Carlos'}:person.update(role='Puerta',roles=['Puerta'])
+    extra=dict(id=uid(),name='Otro de Puerta',role='Puerta',roles=['Puerta'],casino='Sophia',active=True)
+    data['personnel'].append(extra)
+    before=deepcopy(data)
+    result=correct_vigilante_roles(data)
+    assert data==before
+    assert sum(p['role']=='Poli' for p in result['personnel'])==2
+    assert next(p for p in result['personnel'] if p['id']==extra['id'])==extra
+    assert result['assignments']==before['assignments']
+    assert correct_vigilante_roles(result)==result
+
+
+def test_predefined_sheet_covers_all_mandatory_roles_for_a_tomorrow_event():
+    with simulation_clock('2026-12-05'):
+        data=default_data();event=event_on('2026-12-06');event['details']['personas']='100'
+        data['events']=[event]
+        out=prepare_envelopes(data,'2026-12-05')
+        shifts=out['assignments']
+        assert sum(a['role']=='Poli' for a in shifts)==1
+        assert sum(a['role']=='Puerta' for a in shifts)==1
+        assert all(a['payCents']==30000 for a in shifts if a['role'] in {'Poli','Puerta'})
+        assert not any(row['amount'] for row in envelopes(out,'2026-12-05'))
+        assert len(weekly_notices(out,'2026-12-05'))==len(shifts)

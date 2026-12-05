@@ -506,7 +506,7 @@ const root=parentElement.querySelector('#calderon-design');
   const personnel=[];
   const personnelRoles=['Mesero','Maestro de ceremonias','DJ','Cocina','Baños','Poli','Puerta','Barra','Garrotero'];
   const personnelRates=data.rates||{};
-  const roleLabels=data.roleLabels||{'Baños':'Limpieza / Baños (L)','Barra':'Barra (B)','Puerta':'Puerta (P / V)','DJ':'Sonido / DJ (S)'};
+  const roleLabels=data.roleLabels||{'Baños':'Limpieza / Baños (L)','Barra':'Barra (B)','Puerta':'Puerta (P)','Poli':'Vigilante / Poli (V)','DJ':'Sonido / DJ (S)'};
   function roleLabel(role){return roleLabels[role]||role;}
   function staffCall(event){const [y,m,d]=event.startDate.split('-').map(Number);const [h,mi]=event.startTime.split(':').map(Number);const call=new Date(Date.UTC(y,m-1,d,h,mi-90));return {date:call.toISOString().slice(0,10),time:call.toISOString().slice(11,16)};}
   function staffNotice(event){const call=staffCall(event);return 'Citación: '+dateLabel(call.date)+' · '+hourLabel(call.time)+' · '+states[event.casinoId-1].name+(event.assignedRole?' · '+roleLabel(event.assignedRole):'')+(call.date!==event.startDate?' (evento '+dateLabel(event.startDate)+')':'');}
