@@ -21,3 +21,27 @@ function scenario(removePoli){
  w.close();
 }
 scenario(false);scenario(true);process.stdout.write('OK: evento mañana → equipo de esta semana → sobres previstos sin habilitar el pago futuro; falta de Poli visible junto al botón, sin guardado parcial.\n');
+
+
+function overnightCalendar(){
+ const dom=new JSDOM('<div id="host"></div>',{runScripts:'dangerously',url:'https://week.invalid'}),w=dom.window;
+ const root=w.document.querySelector('#host').attachShadow({mode:'open'});root.innerHTML=fs.readFileSync(project+'/ui.html','utf8');
+ w.eval(fs.readFileSync(project+'/ui.js','utf8').replace('export default function','window.mount=function'));
+ const seed=spawnSync('python',['-c',"import json;from backend import *;print(json.dumps(dict(snapshot=roster_demo_data(),revision=0,today='2026-12-08',initialPage='disponibilidad',rates=PAY_RATES)))"],{encoding:'utf8',env:{...process.env,PYTHONPATH:project}});
+ assert.equal(seed.status,0,seed.stderr);
+ w.mount({parentElement:root,data:JSON.parse(seed.stdout),setTriggerValue:()=>assert.fail('Consultar el día no cambia los eventos')});
+ const sophia=root.querySelector('#oc-casino-2'),anakai=root.querySelector('#oc-casino-3');
+ sophia.querySelector('[data-date="2026-12-10"]').click();
+ assert.match(sophia.querySelector('.oc-selection').textContent,/día anterior.*Ocupado hasta las 2:00 a. m./);
+ assert.equal(sophia.querySelectorAll('.oc-event-snippet').length,2);
+ root.querySelector('[data-oc-page="eventos"]').click();
+ assert.equal(sophia.querySelectorAll('.oc-event-result').length,1);
+ assert.match(sophia.querySelector('.oc-event-result').textContent,/3:00 p. m. — 8:00 p. m./);
+ anakai.querySelector('[data-date="2026-12-12"]').click();
+ assert.equal(anakai.querySelectorAll('.oc-event-result').length,1);
+ assert.match(anakai.querySelector('.oc-event-result').textContent,/4:00 p. m. — 9:00 p. m./);
+ root.querySelector('[data-oc-page="disponibilidad"]').click();
+ assert.match(anakai.querySelector('.oc-selection').textContent,/día anterior.*Ocupado hasta las 2:00 a. m./);
+ w.close();
+}
+overnightCalendar();

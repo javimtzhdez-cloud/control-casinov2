@@ -68,7 +68,7 @@ const root=parentElement.querySelector('#calderon-design');
       calendarMode=page;
       const mount=root.querySelector(page==='eventos'?'#oc-events-calendar-mount':'#oc-availability-calendar-mount');
       mount.append(root.querySelector('#oc-calendar-module'));
-      states.forEach(state=>{if(state.selected)showDay(state,state.selected);});
+      states.forEach(state=>{renderMonth(state);if(state.selected)showDay(state,state.selected);});
     }
     menu.replaceChildren();
     routes.forEach(([key,label])=>{
@@ -97,8 +97,11 @@ const root=parentElement.querySelector('#calderon-design');
     const day=new Intl.DateTimeFormat('es-MX',{weekday:'long',day:'numeric',month:'long'}).format(new Date(y,m-1,d,12));
     popover.innerHTML='<p class="oc-popover-date">'+safe(day)+'</p>'+(events.length?events.map(e=>
       '<div class="oc-popover-event"><p class="oc-popover-title">'+safe(e.name.replace(/\s*· ejemplo$/,''))+'</p>'+
-      '<div class="oc-popover-hours"><div><span>Inicio</span><p>'+hourLabel(e.startTime)+'</p></div><div><span>Fin</span><p>'+hourLabel(e.endTime)+'</p></div></div></div>'
-    ).join(''):'<p class="oc-popover-free">Disponible</p>');
+      (e.startDate<date
+        ? '<div class="oc-popover-hours"><div><span>Evento del día anterior · Ocupado hasta</span><p>'+hourLabel(e.endTime)+'</p></div></div>'
+        : '<div class="oc-popover-hours"><div><span>Inicio</span><p>'+hourLabel(e.startTime)+'</p></div><div><span>Fin'+(e.endDate!==date?' al día siguiente':'')+'</span><p>'+hourLabel(e.endTime)+'</p></div></div>')+
+      '</div>'
+    ).join(''):calendarMode==='eventos'?'<p class="oc-popover-free">No comienza ningún evento</p>':'<p class="oc-popover-free">Disponible</p>');
     popover.hidden=false;
     const a=anchor.getBoundingClientRect(),r=root.getBoundingClientRect();
     const left=Math.max(12,Math.min(a.left-r.left+a.width/2-popover.offsetWidth/2,r.width-popover.offsetWidth-12));
@@ -128,6 +131,10 @@ const root=parentElement.querySelector('#calderon-design');
   function fullLabel(iso){const [y,m,d]=iso.split('-').map(Number);return new Intl.DateTimeFormat('es-MX',{weekday:'long',day:'numeric',month:'long',year:'numeric'}).format(new Date(y,m-1,d,12));}
   function safe(value){return String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
   function onDate(state,iso){return state.events.filter(e=>e.startDate<=iso&&(e.endDate>iso||(e.endDate===iso&&e.endTime>'00:00'))).sort((a,b)=>(a.startDate+'T'+a.startTime).localeCompare(b.startDate+'T'+b.startTime));}
+  function displayedEvents(state,date){
+    const events=onDate(state,date);
+    return calendarMode==='eventos'?events.filter(e=>e.startDate===date):events;
+  }
   function hourLabel(value){const [h,m]=value.split(':').map(Number);return String(h%12||12)+':'+String(m).padStart(2,'0')+(h<12?' a. m.':' p. m.');}
   function timing(e){return 'Inicio: '+dateLabel(e.startDate)+', '+hourLabel(e.startTime)+' · Fin: '+dateLabel(e.endDate)+', '+hourLabel(e.endTime);}
   const grid=root.querySelector('#oc-calendars');
@@ -173,8 +180,10 @@ const root=parentElement.querySelector('#calderon-design');
       const day=i-first+1;
       if(day<1||day>count){const gap=document.createElement('span');gap.setAttribute('aria-hidden','true');days.append(gap);continue;}
       const date=isoDate(state.year,state.month,day);
-      const events=onDate(state,date);
-      const tooltip=fullLabel(date)+' · '+(events.length?events.map(e=>e.name+' · '+timing(e)).join(' | '):'Disponible · sin eventos registrados');
+      const events=displayedEvents(state,date);
+      const tooltip=fullLabel(date)+' · '+(events.length?events.map(e=>e.name+' · '+
+        (e.startDate<date?'Evento del día anterior · Ocupado hasta '+hourLabel(e.endTime):timing(e))).join(' | '):
+        calendarMode==='eventos'?'No comienza ningún evento':'Disponible · sin eventos registrados');
       const b=document.createElement('button');b.type='button';b.className='oc-day cursor-interaction'+(events.length?' is-busy':'')+(date===bridge.today?' is-today':'');
       b.dataset.date=date;b.setAttribute('aria-label',tooltip);
       b.addEventListener('mouseenter',()=>showDayPopover(b,date,events));
@@ -195,7 +204,7 @@ const root=parentElement.querySelector('#calderon-design');
   function showDay(state,date){
     const area=state.element.querySelector('.oc-selection');
     area.dataset.empty='false';
-    const events=onDate(state,date);
+    const events=displayedEvents(state,date);
     area.innerHTML='<p class="oc-selected-date">'+safe(fullLabel(date))+'</p>';
     if(calendarMode==='eventos'){
       if(!events.length)area.insertAdjacentHTML('beforeend','<p class="oc-config-help">No hay eventos para esta fecha.</p>');
@@ -209,7 +218,10 @@ const root=parentElement.querySelector('#calderon-design');
     if(!events.length){area.insertAdjacentHTML('beforeend','<p class="oc-available">Disponible · no hay eventos registrados.</p>');}
     events.forEach(e=>{
       const entry=document.createElement('div');entry.className='oc-event-snippet';
-      entry.innerHTML='<p class="oc-event-name">'+safe(e.name)+'</p><p class="oc-event-time">Inicio: '+safe(dateLabel(e.startDate))+' · '+hourLabel(e.startTime)+'<br>Fin: '+safe(dateLabel(e.endDate))+' · '+hourLabel(e.endTime)+'</p><button type="button" class="oc-text-button cursor-interaction">Consultar evento</button><div class="oc-inset-detail" hidden></div>';
+      const timeDescription=e.startDate<date
+        ? 'Evento del día anterior ('+safe(dateLabel(e.startDate))+')<br>Ocupado hasta las '+hourLabel(e.endTime)
+        : 'Inicio: '+safe(dateLabel(e.startDate))+' · '+hourLabel(e.startTime)+'<br>Fin: '+safe(dateLabel(e.endDate))+' · '+hourLabel(e.endTime);
+      entry.innerHTML='<p class="oc-event-name">'+safe(e.name)+'</p><p class="oc-event-time">'+timeDescription+'</p><button type="button" class="oc-text-button cursor-interaction">Consultar evento</button><div class="oc-inset-detail" hidden></div>';
       const button=entry.querySelector('button');const detail=entry.querySelector('.oc-inset-detail');button.setAttribute('aria-expanded','false');
       detail.textContent=state.name+' · '+e.type+'. '+timing(e)+'. Evento de esta vista previa.';
       button.addEventListener('click',()=>openEvent(state,e));
