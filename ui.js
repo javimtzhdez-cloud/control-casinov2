@@ -2,13 +2,13 @@ export default function({parentElement,data,setTriggerValue}) {
 const root=parentElement.querySelector('#calderon-design');
   if(root.__calderon){root.__calderon.receive(data,setTriggerValue);return;}
   const bridge={data,emit:setTriggerValue,today:data.today,revision:data.revision,pending:null};
-  const assignments=[];const staffPayments=[];
+  const assignments=[];const staffPayments=[];let preparedEnvelopes;
   function nextKey(){return globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+'_'+Math.random().toString(36).slice(2);}
   const syncbar=document.createElement('div');syncbar.className='oc-syncbar';
   syncbar.innerHTML='<span id="oc-sync-status" role="status">Datos cargados</span><button type="button" class="cursor-interaction">Actualizar</button>';
   root.prepend(syncbar);
   function status(message,error=false){const node=root.querySelector('#oc-sync-status');node.textContent=message;node.classList.toggle('oc-sync-error',error);}
-  function snapshot(){return {version:2,personnel:JSON.parse(JSON.stringify(personnel)),events:states.flatMap(s=>s.events.map(e=>({...e,casinoId:s.id}))),assignments:JSON.parse(JSON.stringify(assignments)),staffPayments:JSON.parse(JSON.stringify(staffPayments))};}
+  function snapshot(){return {version:2,personnel:JSON.parse(JSON.stringify(personnel)),events:states.flatMap(s=>s.events.map(e=>({...e,casinoId:s.id}))),assignments:JSON.parse(JSON.stringify(assignments)),staffPayments:JSON.parse(JSON.stringify(staffPayments)),...(preparedEnvelopes?{preparedEnvelopes}:{})};}
   function command(type,extra={}){
     if(bridge.pending)return;
     const id=nextKey();bridge.pending=id;bridge.pendingType=type;bridge.pendingLabel=extra.label;status('Guardando…');if(type==='prepare_envelopes'){root.querySelector('#oc-prepare-result').textContent='Preparando personal y sobres…';}root.setAttribute('aria-busy','true');
@@ -25,6 +25,7 @@ const root=parentElement.querySelector('#calderon-design');
     personnel.splice(0,personnel.length,...saved.personnel.map(p=>({...p})));
     assignments.splice(0,assignments.length,...saved.assignments.map(a=>({...a})));
     staffPayments.splice(0,staffPayments.length,...saved.staffPayments.map(p=>({...p})));
+    preparedEnvelopes=saved.preparedEnvelopes;
     if(currentEvent){const found=states.flatMap(s=>s.events).find(e=>String(e.id)===String(currentEvent.id));currentEvent=found||null;}
   }
   function receive(update,emit){
@@ -108,12 +109,12 @@ const root=parentElement.querySelector('#calderon-design');
   }
   root.addEventListener('keydown',event=>{if(event.key==='Escape')hideDayPopover();});
 
-  function eventSchedule(startTime){
+  function eventSchedule(startTime,duration=5){
     if(!/^([01]\d|2[0-3]):[0-5]\d$/.test(startTime))throw new Error('Selecciona una hora de inicio válida.');
     const [hours,minutes]=startTime.split(':').map(Number);
     const startMinutes=hours*60+minutes;
-    if(startMinutes>22*60)throw new Error('La hora de inicio máxima es 10:00 p. m. para terminar a más tardar a las 3:00 a. m.');
-    const endMinutes=startMinutes+5*60;
+    if(startMinutes>(27-duration)*60)throw new Error('Ajusta el inicio para terminar a más tardar a las 3:00 a. m.');
+    const endMinutes=startMinutes+duration*60;
     return {endTime:String(Math.floor(endMinutes/60)%24).padStart(2,'0')+':'+String(endMinutes%60).padStart(2,'0'),nextDay:endMinutes>=24*60};
   }
 
@@ -410,7 +411,7 @@ const root=parentElement.querySelector('#calderon-design');
     }
     function syncContractTimes(){
       const note=root.querySelector('#oc-config-schedule');
-      try{const schedule=eventSchedule(get('inicio').value);get('fin').value=schedule.endTime;note.textContent='Fin automático: '+hourLabel(schedule.endTime)+(schedule.nextDay?' del día siguiente':'')+' · Duración: 5 horas.';note.style.color='';}
+      try{const schedule=eventSchedule(get('inicio').value,currentEvent.durationHours||5);get('fin').value=schedule.endTime;note.textContent='Fin automático: '+hourLabel(schedule.endTime)+(schedule.nextDay?' del día siguiente':'')+' · Duración: '+(currentEvent.durationHours||5)+' horas.';note.style.color='';}
       catch(error){get('fin').value='';note.textContent=error.message;note.style.color='#a13e30';}
     }
     get('inicio').addEventListener('input',syncContractTimes);get('inicio').addEventListener('change',syncContractTimes);
@@ -437,7 +438,7 @@ const root=parentElement.querySelector('#calderon-design');
         if(!/^\d{4}-\d{2}-\d{2}$/.test(draft.fecha||''))throw new Error('Selecciona la fecha del evento.');
         const parts=draft.fecha.split('-').map(Number);
         if(parts[0]<1900||parts[0]>9999||isoDate(parts[0],parts[1]-1,parts[2])!==draft.fecha)throw new Error('La fecha no es válida.');
-        const schedule=eventSchedule(draft.inicio);const endDate=schedule.nextDay?nextDay(draft.fecha):draft.fecha;
+        const schedule=eventSchedule(draft.inicio,event.durationHours||5);const endDate=schedule.nextDay?nextDay(draft.fecha):draft.fecha;
         const start=draft.fecha+'T'+draft.inicio;const end=endDate+'T'+schedule.endTime;
         if(currentEventState.events.some(e=>e!==event&&spacingConflict(e,start,end)))throw new Error('Debe haber al menos 6 horas para limpieza y montaje entre eventos de este casino.');
         if(draft.combinar&&(!draft.carne||!draft.carne2||!draft.salsa||!draft.salsa2||count<200))throw new Error('Para combinar platillos, registra al menos 200 personas y elige las dos carnes y salsas.');
@@ -549,29 +550,67 @@ const root=parentElement.querySelector('#calderon-design');
   function staffPaid(id,cutoff=bridge.today){return staffPayments.filter(p=>String(p.assignmentId)===String(id)&&p.date<=cutoff).reduce((sum,p)=>sum+p.amount,0);}
   function weekDates(){const [y,m,d]=bridge.today.split('-').map(Number);const day=new Date(y,m-1,d,12);const monday=d-(day.getDay()+6)%7;return {start:isoDate(y,m-1,monday),next:isoDate(y,m-1,monday+7),end:isoDate(y,m-1,monday+14)};}
   function spacingConflict(e,start,end){const gap=6*3600000;return new Date(start).getTime()<new Date(e.endDate+'T'+e.endTime).getTime()+gap&&new Date(end).getTime()+gap>new Date(e.startDate+'T'+e.startTime).getTime();}
-  function renderStaff(){const done=root.querySelector('#oc-mark-completed');if(!done||!currentEvent)return;done.disabled=currentEvent.completed||(currentEvent.endDate+'T'+currentEvent.endTime)>(bridge.data.now||bridge.today+'T00:00');done.textContent=currentEvent.completed?'Evento realizado':'Confirmar evento realizado';}
+  function renderStaff(){
+    const done=root.querySelector('#oc-mark-completed');if(!done||!currentEvent)return;
+    done.disabled=currentEvent.completed||(currentEvent.endDate+'T'+currentEvent.endTime)>(bridge.data.now||bridge.today+'T00:00');
+    done.textContent=currentEvent.completed?'Evento realizado':'Confirmar evento realizado';
+    const fieldset=root.querySelector('#oc-attendance');
+    fieldset.hidden=currentEvent.completed;
+    fieldset.querySelectorAll('label').forEach(label=>label.remove());
+    if(!currentEvent.completed)assignments.filter(a=>String(a.eventId)===String(currentEvent.id)).forEach(a=>{
+      const person=personnel.find(p=>String(p.id)===String(a.personId));
+      const label=document.createElement('label');label.className='oc-attendance-row';
+      const box=document.createElement('input');box.type='checkbox';box.checked=true;box.dataset.assignment=a.id;
+      label.append(box,document.createTextNode(' '+person.name+' · '+roleLabel(a.role||person.role)));fieldset.append(label);
+    });
+  }
   function mountStaff(){
     const pane=root.querySelector('[data-config-pane=datos]');
     const box=document.createElement('div');box.className='oc-config-note';
-    box.innerHTML='<button type="button" id="oc-download-contract" class="oc-primary oc-small-primary">Descargar contrato PDF</button> <a id="oc-ready-contract" hidden class="oc-text-button">Descargar contrato preparado</a><p class="oc-config-help">El PDF usa la ficha guardada, el menú, mobiliario, total y apartado registrados. Guarda los cambios antes de descargarlo. Incluye condiciones para revisar y completar antes de firmar.</p><button type="button" id="oc-mark-completed" class="oc-text-button">Confirmar evento realizado</button><p class="oc-config-help">Confirma el evento al terminar para incluir su paga en el sobre de esta semana. Los turnos de la siguiente semana sólo se anotan como aviso.</p>';
+    box.innerHTML='<button type="button" id="oc-download-contract" class="oc-primary oc-small-primary">Descargar contrato PDF</button> <a id="oc-ready-contract" hidden class="oc-text-button">Descargar contrato preparado</a><p class="oc-config-help">El PDF usa la ficha guardada, el menú, mobiliario, total y apartado registrados. Guarda los cambios antes de descargarlo. Incluye condiciones para revisar y completar antes de firmar.</p><fieldset id="oc-attendance"><legend>Asistencia al terminar (desmarca las faltas)</legend></fieldset><button type="button" id="oc-mark-completed" class="oc-text-button">Confirmar evento realizado</button><p class="oc-config-help">Confirma el evento al terminar para incluir su paga en el sobre de esta semana. Los turnos de la siguiente semana sólo se anotan como aviso.</p>';
     const staffingInfo=document.createElement('p');staffingInfo.id='oc-required-staff';staffingInfo.className='oc-config-help';const guestsField=root.querySelector('#oc-contract').elements.personas;
     function updateStaffingInfo(){const req=requiredStaff({details:{personas:guestsField.value}});staffingInfo.textContent=Number(guestsField.value)>0?'Equipo obligatorio: 1 Limpieza/Baños · 2 Barra · 1 Maestro de ceremonias · 1 Poli · 1 Puerta · 2 Cocina · '+req.Mesero+' meseros para '+req.tables+' mesas de hasta 10 personas. Ningún mesero atenderá más de 3 mesas.':'Captura el número de personas para calcular los meseros. Cada evento requiere además 1 Baños, 2 Barra, 1 Maestro de ceremonias, 1 Poli, 1 Puerta y 2 Cocina.';}
     guestsField.addEventListener('input',updateStaffingInfo);updateStaffingInfo();pane.append(staffingInfo);
     pane.append(box);box.querySelector('#oc-download-contract').addEventListener('click',()=>command('contract',{eventId:currentEvent.id}));
-    box.querySelector('#oc-mark-completed').addEventListener('click',()=>{currentEvent.completed=true;commit('Confirmar evento realizado');});renderStaff();
+    box.querySelector('#oc-mark-completed').addEventListener('click',()=>{
+      root.querySelectorAll('#oc-attendance input:not(:checked)').forEach(box=>{
+        const shift=assignments.find(a=>String(a.id)===box.dataset.assignment);
+        if(shift)shift.attended=false;
+      });
+      currentEvent.completed=true;commit('Confirmar evento realizado y asistencia');
+    });renderStaff();
   }
-  function envelopeRows(){
-    const week=weekDates();return [...personnel].sort((a,b)=>a.casino.localeCompare(b.casino)||a.name.localeCompare(b.name,'es')).map(person=>{
-      const jobs=[],future=[],thisWeek=[];
+  function envelopeRows(includePrevious=false){
+    const current=weekDates();const windows=[current];
+    if(includePrevious){
+      const day=new Date(current.start+'T12:00:00');day.setDate(day.getDate()-7);
+      windows.unshift({start:isoDate(day.getFullYear(),day.getMonth(),day.getDate()),next:current.start,end:current.next});
+    }
+    const paid=new Map();
+    staffPayments.forEach(p=>paid.set(String(p.assignmentId),(paid.get(String(p.assignmentId))||0)+p.amount));
+    const dateOrder=(a,b)=>(a.startDate+a.startTime).localeCompare(b.startDate+b.startTime);
+    return windows.flatMap(week=>personnel.map(person=>{
+      const jobs=[],future=[],absences=[];
       assignments.filter(a=>String(a.personId)===String(person.id)).forEach(a=>{
-        const event=eventById(a.eventId),balance=personnelRates[a.role||person.role]??a.payCents;
-        if(event.startDate>=week.start&&event.startDate<week.next){thisWeek.push(event);if(event.completed)jobs.push({assignment:a,event,balance});}
+        const event=eventById(a.eventId);
+        if(event.startDate>=week.start&&event.startDate<week.next){
+          if(a.attended===false)absences.push(event);
+          else jobs.push({assignment:a,event,balance:Math.max(0,a.payCents-(paid.get(String(a.id))||0))});
+        }
         if(!event.completed&&event.startDate>=week.next&&event.startDate<week.end)future.push({...event,assignedRole:a.role||person.role});
       });
-      future.sort((a,b)=>(a.startDate+'T'+a.startTime).localeCompare(b.startDate+'T'+b.startTime));
-      thisWeek.sort((a,b)=>(a.startDate+a.startTime).localeCompare(b.startDate+b.startTime));const deliveryEvent=thisWeek.at(-1);
-      return {person,amount:jobs.reduce((s,j)=>s+j.balance,0),jobs,future,next:future[0]||null,delivery:deliveryEvent?.endDate,deliveryEvent,deliveryCasinoId:deliveryEvent?.casinoId};
-    }).filter(e=>e.person.active!==false||e.jobs.length||e.future.length);
+      future.sort(dateOrder);
+      jobs.sort((a,b)=>(a.event.endDate+a.event.endTime).localeCompare(b.event.endDate+b.event.endTime));
+      const next=future[0]||null;
+      const deliveryEvent=jobs.at(-1)?.event||absences.sort(dateOrder).at(-1);
+      const saved=preparedEnvelopes?.find(r=>String(r.personId)===String(person.id)&&r.week===week.start);
+      const signature=JSON.stringify([jobs.map(j=>[j.assignment.id,j.assignment.role,j.balance,
+        j.event.endDate,j.event.endTime,j.event.casinoId]).sort((a,b)=>a[0]<b[0]?-1:a[0]>b[0]?1:0),
+        next?[next.id,next.startDate,next.startTime,next.casinoId,next.assignedRole]:null]);
+      return {person,week:week.start,amount:jobs.reduce((s,j)=>s+j.balance,0),jobs,future,next,
+        absent:absences.length>0,changed:!!saved&&saved.signature!==signature,
+        ready:jobs.length>0&&jobs.every(j=>j.event.completed),delivery:deliveryEvent?.endDate,deliveryEvent,deliveryCasinoId:deliveryEvent?.casinoId};
+    }).filter(e=>week.start===current.start||e.amount>0));
   }
   function requiredStaff(event){const people=Number(event.details?.personas)||0;const tables=Math.ceil(people/10);return {tables,Mesero:people?Math.max(1,Math.floor(people/20),Math.ceil(tables/3)):0,'Baños':1,'Barra':2,'Maestro de ceremonias':1,'Poli':1,'Puerta':1,'Cocina':2};}
   function renderWeeklyPlans(){
@@ -590,28 +629,47 @@ const root=parentElement.querySelector('#calderon-design');
   function renderEnvelopes(){
     const week=weekDates();root.querySelector('#oc-week-range').textContent='Sobres de la semana del '+dateLabel(week.start)+'. Próximos turnos: semana del '+dateLabel(week.next)+'.';
     const host=root.querySelector('#oc-casino-envelopes');const opened=new Set([...host.querySelectorAll('details[data-envelope-casino][open]')].map(d=>d.dataset.envelopeCasino));const first=!host.children.length;host.replaceChildren();
-    const envelopes=envelopeRows().filter(e=>e.deliveryEvent&&e.jobs.length);
+    const readyOnly=root.querySelector('#oc-ready-only').checked;
+    const envelopes=envelopeRows(true).filter(e=>e.deliveryEvent&&(!readyOnly||(e.ready&&e.amount>0)))
+      .sort((a,b)=>(a.delivery+a.deliveryEvent.endTime).localeCompare(b.delivery+b.deliveryEvent.endTime)||a.person.name.localeCompare(b.person.name,'es'));
     states.forEach(state=>{
       const group=envelopes.filter(e=>e.deliveryCasinoId===state.id);const subtotal=group.reduce((sum,e)=>sum+e.amount,0);const section=document.createElement('details');section.className='oc-casino-envelopes';section.dataset.envelopeCasino=String(state.id);section.open=opened.has(String(state.id))||(first&&group.length>0);
       const summary=document.createElement('summary');const name=document.createElement('strong');name.textContent=state.name;const count=document.createElement('span');count.textContent=group.length+' '+(group.length===1?'sobre':'sobres')+' · '+currency(subtotal);summary.append(name,count);section.append(summary);
       if(!group.length){const empty=document.createElement('p');empty.className='oc-casino-envelope-empty';empty.textContent='No hay sobres para entregar en este casino esta semana.';section.append(empty);}
-      else{const table=document.createElement('table');table.className='oc-envelopes-table';table.innerHTML='<caption class="oc-visually-hidden">Sobres para '+safe(state.name)+'</caption><thead><tr><th scope="col">Empleado</th><th scope="col">Próximos eventos</th><th scope="col">Eventos que se pagan</th><th scope="col">Monto del sobre</th></tr></thead>';const body=document.createElement('tbody');body.className='oc-casino-envelope-rows';
+      else{const table=document.createElement('table');table.className='oc-envelopes-table';table.innerHTML='<caption class="oc-visually-hidden">Sobres para '+safe(state.name)+'</caption><thead><tr><th scope="col">Empleado</th><th scope="col">Próximo turno</th><th scope="col">Entrega al terminar</th><th scope="col">Monto y estado</th></tr></thead>';const body=document.createElement('tbody');body.className='oc-casino-envelope-rows';
         group.forEach(e=>{const tr=document.createElement('tr');tr.dataset.envelopePerson=e.person.id;
           const name=document.createElement('td');name.dataset.label='Empleado';name.textContent=e.person.name;
-          const future=document.createElement('td');future.dataset.label='Próximos eventos';e.future.forEach(n=>{const item=document.createElement('div');item.className='oc-envelope-next';const title=document.createElement('span');title.textContent=n.name;const when=document.createElement('span');when.className='oc-envelope-date';when.textContent=staffNotice(n);item.append(title,when);future.append(item);});if(!e.future.length)future.setAttribute('aria-label','Sin próximos eventos; escribir sólo el nombre');
-          const events=document.createElement('td');events.dataset.label='Eventos que se pagan';events.className='oc-envelope-event-count';events.textContent=e.jobs.length+' '+(e.jobs.length===1?'evento':'eventos');
-          const amount=document.createElement('td');amount.dataset.label='Monto del sobre';amount.className='oc-envelope-money';amount.textContent=currency(e.amount);tr.append(name,future,events,amount);body.append(tr);
+          const future=document.createElement('td');future.dataset.label='Próximo turno';e.future.slice(0,1).forEach(n=>{const item=document.createElement('div');item.className='oc-envelope-next';const title=document.createElement('span');title.textContent=n.name;const when=document.createElement('span');when.className='oc-envelope-date';when.textContent=staffNotice(n);item.append(title,when);future.append(item);});if(!e.future.length)future.setAttribute('aria-label','Sin próximos eventos; escribir sólo el nombre');
+          const events=document.createElement('td');events.dataset.label='Entrega al terminar';events.className='oc-envelope-event-count';
+          events.textContent=dateLabel(e.delivery)+' · '+hourLabel(e.deliveryEvent.endTime)+' · '+e.deliveryEvent.name;
+          const amount=document.createElement('td');amount.dataset.label='Monto y estado';amount.className='oc-envelope-money';
+          const state=document.createElement('div');
+          if(e.absent&&!e.jobs.length){state.textContent='Cancelar el sobre · Sin turnos trabajados';}
+          else if(e.ready&&!e.amount){state.textContent='Entregado · Sin saldo pendiente';}
+          else{
+            amount.append(document.createTextNode(currency(e.amount)+' · '+e.jobs.length+' '+(e.jobs.length===1?'turno':'turnos')));
+            state.textContent=(e.changed?'Revisa el sobre impreso · ':e.absent?'Revisar: hubo faltas · ':'')+(e.ready?'Listo para entregar':'Previsto · falta confirmar asistencia');
+            if(e.ready&&e.amount){
+              const pay=document.createElement('button');pay.type='button';pay.className='oc-text-button';pay.textContent='Marcar entregado';
+              pay.addEventListener('click',()=>{if(window.confirm('¿Confirmas que entregaste '+currency(e.amount)+' a '+e.person.name+'?'))
+                command('deliver_envelope',{personId:e.person.id,week:e.week});});amount.append(pay);
+            }
+          }
+          amount.append(state);tr.append(name,future,events,amount);body.append(tr);
         });table.append(body);section.append(table);
       }host.append(section);
     });
-    root.querySelector('#oc-envelopes-demo').hidden=true;root.querySelector('#oc-envelopes-count').textContent=envelopes.length+' sobres';root.querySelector('#oc-envelopes-total').textContent='Total de sobres: '+currency(envelopes.reduce((sum,e)=>sum+e.amount,0));const pending=states.flatMap(s=>s.events).filter(e=>!e.completed&&e.startDate>=week.start&&e.startDate<week.next);const empty=root.querySelector('#oc-envelopes-empty');empty.hidden=envelopes.length>0;empty.textContent=pending.length?'Todavía no hay eventos confirmados como realizados esta semana. Preparar asigna al personal; el pago aparece al confirmar el evento al terminar.':'No hay eventos trabajados para pagar esta semana.';renderOnlyNotices();
-    root.querySelector('#oc-envelopes-note').textContent='Se paga únicamente lo ya trabajado en la semana 1. Los eventos de la semana 2 son sólo información para escribir en el sobre y no se suman al dinero. Confirma cada evento como realizado al terminar.';
+    root.querySelector('#oc-envelopes-demo').hidden=true;
+    const unsettled=envelopes.filter(e=>e.amount>0);
+    root.querySelector('#oc-envelopes-count').textContent=unsettled.length+' sobres pendientes';
+    root.querySelector('#oc-envelopes-total').textContent='Total pendiente: '+currency(unsettled.reduce((sum,e)=>sum+e.amount,0));
+    const empty=root.querySelector('#oc-envelopes-empty');empty.hidden=envelopes.length>0;
+    empty.textContent=readyOnly?'Todavía no hay sobres listos para entregar.':'No hay sobres por preparar. Asigna el personal y prepara la semana.';
+    root.querySelector('#oc-envelopes-note').textContent='Prepara los sobres antes de los eventos. La entrega es al terminar el último turno de cada persona. Confirma los eventos y revisa la asistencia antes de pagar.';
+    renderOnlyNotices();
   }
   function onlyNoticeRows(){
-    const week=weekDates();return envelopeRows().filter(e=>!e.jobs.length).map(row=>{
-      const future=assignments.filter(a=>String(a.personId)===String(row.person.id)).map(a=>{const event=eventById(a.eventId);return {...event,assignedRole:a.role||row.person.role};}).filter(e=>!e.completed&&e.startDate>=bridge.today&&e.startDate<week.end).sort((a,b)=>(a.startDate+a.startTime).localeCompare(b.startDate+b.startTime));
-      return {...row,future};
-    }).filter(row=>row.future.length);
+    return envelopeRows().filter(e=>!e.jobs.length&&e.future.length);
   }
   function renderNoticeList(host,rows){
     host.replaceChildren();if(!rows.length){host.textContent='No hay personal por avisar. Primero prepara la asignación; si falta algún rol, corrígelo en Personal.';return;}
@@ -626,6 +684,7 @@ const root=parentElement.querySelector('#calderon-design');
     button.addEventListener('click',()=>{const ids=assignments.filter(a=>String(a.eventId)===String(currentEvent.id)).map(a=>String(a.id));if(currentEvent.payments.length||staffPayments.some(p=>ids.includes(String(p.assignmentId)))){status('Este evento tiene pagos registrados y no puede eliminarse.',true);return;}if(!window.confirm('¿Eliminar este evento y sus asignaciones?'))return;const id=currentEvent.id;currentEventState.events=currentEventState.events.filter(e=>e.id!==id);for(let i=assignments.length-1;i>=0;i--)if(String(assignments[i].eventId)===String(id))assignments.splice(i,1);currentEvent=null;openPage('eventos');commit('Eliminar evento erróneo');});pane.append(button);
   }
 
+  root.querySelector('#oc-ready-only').addEventListener('change',renderEnvelopes);
   root.querySelector('#oc-export-labels').addEventListener('click',()=>command('pdf'));
   root.querySelector('#oc-prepare-week').addEventListener('click',()=>command('prepare_envelopes'));
   hydrate(data.snapshot);states.forEach(renderMonth);renderPersonnel();

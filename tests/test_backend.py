@@ -95,7 +95,10 @@ def test_pdf_40_labels_and_backup_roundtrip():
     pdf=envelope_pdf(s,str(f));reader=PdfReader(BytesIO(pdf));assert len(reader.pages)>=4
     assert tuple(float(x) for x in reader.pages[0].mediabox)==(0,0,612,792)
     content=''.join(p.extract_text() for p in reader.pages)
-    for p in s['personnel']:assert p['name'] in content
+    from backend import payment_envelopes
+    expected={r['person']['name'] for r in payment_envelopes(s,f) if r['amount']}
+    for person in s['personnel']:
+        assert (person['name'] in content)==(person['name'] in expected)
     assert validate(json.loads(json.dumps(s)))==s
 
 def test_week_is_monday_to_sunday():
@@ -589,3 +592,36 @@ def test_predefined_sheet_covers_all_mandatory_roles_for_a_tomorrow_event():
         assert all(a['payCents']==30000 for a in shifts if a['role'] in {'Poli','Puerta'})
         assert not any(row['amount'] for row in envelopes(out,'2026-12-05'))
         assert len(weekly_notices(out,'2026-12-05'))==len(shifts)
+
+
+def test_roster_envelope_prepares_javier_pays_after_last_shift_and_respects_attendance():
+    from backend import roster_demo_data, payment_envelopes, deliver_envelope, remember_prepared_envelopes, simulation_clock
+    data=roster_demo_data()
+    data=remember_prepared_envelopes(data,'2026-12-08')
+    javier=next(p for p in data['personnel'] if p['name']=='Javier Martinez')
+    def envelope(snapshot):
+        return next(r for r in payment_envelopes(snapshot,'2026-12-12') if r['person']['id']==javier['id'])
+    assert len(data['events'])==16
+    next_week=[e for e in data['events'] if e['startDate']>='2026-12-14']
+    assert len(next_week)==5 and {e['casinoId'] for e in next_week}=={1,2,3}
+    row=envelope(data)
+    assert (row['amount'],row['delivery'],row['deliveryEvent']['endTime'],row['deliveryCasinoId'])==(110000,'2026-12-12','21:00',3)
+    assert [j['assignment']['role'] for j in row['jobs']]==['Baños','Barra','Baños','Baños']
+    assert row['next']['startDate']=='2026-12-17'
+    assert not row['ready']
+    first=next(r for r in payment_envelopes(data,'2026-12-08') if r['person']['id']=='roster_demo_solo')
+    assert (len(first['jobs']),first['amount'],first['delivery'],first['deliveryEvent']['endTime'])==(1,50000,'2026-12-10','02:00')
+    assert not first['ready']
+    with simulation_clock('2026-12-11'):
+        with pytest.raises(ValueError,match='Confirma'):deliver_envelope(data,javier['id'],row['week'])
+    with simulation_clock('2026-12-12'):
+        job_ids={j['event']['id'] for j in row['jobs']}
+        for event in data['events']:
+            if event['id'] in job_ids:event['completed']=True
+        row['jobs'][1]['assignment']['attended']=False
+        ready=envelope(validate(data))
+        assert ready['ready'] and ready['amount']==75000
+        paid=deliver_envelope(data,javier['id'],row['week'])
+        assert sum(p['amount'] for p in paid['staffPayments'])==75000
+        assert envelope(paid)['amount']==0
+        with pytest.raises(ValueError,match='ya se entregó'):deliver_envelope(paid,javier['id'],row['week'])

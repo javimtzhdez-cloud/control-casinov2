@@ -1,7 +1,7 @@
 """Organización Calderón. Punto de entrada para Streamlit Cloud."""
 from pathlib import Path
 from copy import deepcopy
-from datetime import timedelta, datetime
+from datetime import date, datetime
 from zoneinfo import ZoneInfo
 import base64
 import hashlib
@@ -54,7 +54,12 @@ except (FileNotFoundError,st.errors.StreamlitSecretNotFoundError): settings={}
 mode=settings.get('app',{}).get('modo','pruebas')
 if mode not in ['pruebas','compartido']:
     st.error('app.modo debe ser "pruebas" o "compartido".');st.stop()
-demo_enabled=st.toggle('Ver prueba de sobres: sábado 5 y próxima semana',key='demo_sobres_enabled')
+demo_enabled=st.toggle('Probar sobres con los eventos de diciembre',key='demo_sobres_enabled')
+roster_demo=False
+simulation_day=None
+if demo_enabled:
+    example=st.selectbox('Ejemplo', ['Hoja del 9 al 13 de diciembre', 'Ejemplo anterior del sábado 5'])
+    roster_demo=example.startswith('Hoja')
 if demo_enabled: mode='pruebas'
 if mode=='compartido':
     users=settings.get('usuarios',{})
@@ -68,8 +73,22 @@ if mode=='compartido':
     if c2.button('Cerrar sesión'):
         st.session_state.clear();st.rerun()
 else:
-    actor='demo_sobres' if demo_enabled else 'pruebas'
-    if demo_enabled:
+    actor='demo_hoja' if roster_demo else 'demo_sobres' if demo_enabled else 'pruebas'
+    if roster_demo:
+        st.info('DEMOSTRACIÓN · Hoja del 9 al 13 y cinco eventos de prueba del 16 al 20. Cambia el día simulado para confirmar eventos y probar la entrega de sobres.')
+        if 'roster_demo_store' not in st.session_state:
+            st.session_state['roster_demo_store']=MemoryStore(rules.roster_demo_data(),simulation_date=rules.ROSTER_DEMO_DAY)
+        store=st.session_state['roster_demo_store']
+        demo_snapshot,_=store.read()
+        earliest=max([str(rules.ROSTER_DEMO_DAY)]
+            +[e['endDate'] for e in demo_snapshot['events'] if e['completed']]
+            +[p['date'] for p in demo_snapshot['staffPayments']])
+        simulation_day=st.date_input('Día simulado (al cierre)',value=store.simulation_date,
+            min_value=date.fromisoformat(earliest),max_value=date(2026,12,21),
+            key='roster_demo_day_'+str(st.session_state.get('ui_epoch',0)))
+        store.simulation_date=simulation_day
+    elif demo_enabled:
+        simulation_day=rules.ENVELOPE_DEMO_DAY
         st.info('DEMOSTRACIÓN · Cierre simulado del sábado 5 de diciembre de 2026. Evento ficticio ya trabajado en Esmeralda y eventos de Anakai el 12 y 13 de diciembre. Los datos viven sólo en esta sesión de prueba.')
         if 'envelope_demo_store' not in st.session_state:
             st.session_state['envelope_demo_store']=MemoryStore(rules.envelope_demo_data(),simulation_date=rules.ENVELOPE_DEMO_DAY)
@@ -78,8 +97,6 @@ else:
         st.info('MODO PRUEBAS · Personal de la hoja cargado por defecto. Los cambios viven sólo en esta sesión: descarga un respaldo antes de cerrar. Para compartir cambios entre dispositivos activa el modo compartido.')
         if 'test_store' not in st.session_state: st.session_state['test_store']=MemoryStore(rules.default_data())
         store=st.session_state['test_store']
-
-simulation_day=rules.ENVELOPE_DEMO_DAY if demo_enabled else None
 
 try:
     snapshot,revision=store.read()
@@ -96,7 +113,7 @@ def ui_component(ui_version):
     return st.components.v2.component('calderon_v2_'+ui_version[:12],html=(ROOT/'ui.html').read_text(),css=(ROOT/'ui.css').read_text(),js=(ROOT/'ui.js').read_text(),isolate_styles=True)
 
 ui_version=hashlib.sha256(b'\0'.join((ROOT/name).read_bytes() for name in ['ui.html','ui.css','ui.js'])).hexdigest()
-result=ui_component(ui_version)(key='calderon-ui-'+mode+'-'+actor+'-'+str(st.session_state.get('ui_epoch',0)),data={'snapshot':snapshot,'revision':revision,'today':str(simulation_day or today()),'now':(str(simulation_day)+'T23:59:59') if simulation_day else datetime.now(ZoneInfo('America/Mexico_City')).strftime('%Y-%m-%dT%H:%M:%S'),'mode':mode,'initialPage':'pagos' if demo_enabled else 'inicio','rates':rules.PAY_RATES,'roleLabels':rules.ROLE_LABELS,'reply':st.session_state.get('reply')},on_command_change=lambda:None,height='content')
+result=ui_component(ui_version)(key='calderon-ui-'+mode+'-'+actor+'-'+str(st.session_state.get('ui_epoch',0))+(str(simulation_day) if roster_demo else ''),data={'snapshot':snapshot,'revision':revision,'today':str(simulation_day or today()),'now':(str(simulation_day)+'T23:59:59') if simulation_day else datetime.now(ZoneInfo('America/Mexico_City')).strftime('%Y-%m-%dT%H:%M:%S'),'mode':mode,'initialPage':'pagos' if demo_enabled else 'inicio','rates':rules.PAY_RATES,'roleLabels':rules.ROLE_LABELS,'reply':st.session_state.get('reply')},on_command_change=lambda:None,height='content')
 command=result.command
 if command and command.get('id')!=st.session_state.get('last_request'):
     request_id=command.get('id','');reply={'id':request_id,'ok':False}
@@ -116,13 +133,19 @@ if command and command.get('id')!=st.session_state.get('last_request'):
             elif kind in ['prepare_week','prepare_envelopes']:
                 current,current_rev=store.read()
                 if base!=current_rev: raise Conflict('Otra persona actualizó los datos. Pulsa Actualizar y vuelve a entrar a Sobres.')
-                changed=prepare_envelopes(current)
+                changed=rules.remember_prepared_envelopes(prepare_envelopes(current))
                 if changed!=current: snapshot,revision=store.save(changed,base,request_id,actor)
-                rows=rules.envelopes(changed)
-                total=sum(bool(r['jobs']) for r in rows)
-                notices=len(rules.weekly_notices(changed))
+                rows=rules.payment_envelopes(changed)
+                total=sum(bool(r['amount']) for r in rows)
+                ready=sum(r['ready'] and bool(r['amount']) for r in rows)
                 added=len(changed['assignments'])-len(current['assignments'])
-                reply.update(ok=True,message=f'Asignación revisada: {added} turnos nuevos. {total} sobres por eventos ya realizados y {notices} personas en Sólo avisar. Los eventos pendientes no generan pago hasta confirmarlos como realizados.')
+                reply.update(ok=True,message=f'{total} sobres preparados · {ready} listos para entregar · {added} turnos nuevos. Confirma los eventos al terminar antes de pagar.')
+            elif kind=='deliver_envelope':
+                current,current_rev=store.read()
+                if base!=current_rev: raise Conflict('Otra persona actualizó los datos. Revisa el sobre antes de pagar.')
+                changed=rules.deliver_envelope(current,command.get('personId'),command.get('week'))
+                snapshot,revision=store.save(changed,base,request_id,actor)
+                reply.update(ok=True,message='Sobre marcado como entregado.')
             elif kind=='pdf':
                 if base!=revision: raise Conflict('Actualiza los datos antes de preparar el PDF.')
                 pdf=envelope_pdf(snapshot)
@@ -160,7 +183,7 @@ with st.expander('Respaldo y pruebas'):
             except Exception as error: st.error(str(error) if isinstance(error,ValueError) else 'No se pudo confirmar la importación.')
     if demo_enabled:
         if st.button('Reiniciar ejemplo de sobres'):
-            st.session_state['envelope_demo_store']=MemoryStore(rules.envelope_demo_data(),simulation_date=rules.ENVELOPE_DEMO_DAY)
+            st.session_state.pop('roster_demo_store' if roster_demo else 'envelope_demo_store',None)
             st.session_state['ui_epoch']=st.session_state.get('ui_epoch',0)+1
             st.session_state.pop('reply',None);st.session_state.pop('last_request',None);st.rerun()
     elif mode=='pruebas':

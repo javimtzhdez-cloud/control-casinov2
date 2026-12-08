@@ -12,7 +12,12 @@ function scenario(removePoli){
  const rpc=spawnSync('python',[project+'/tests/rpc_runner.py'],{encoding:'utf8',input:JSON.stringify({state:data.snapshot,revision:0,command:pending[0],today:data.today,simulationDate:data.today}),env:{...process.env,PYTHONPATH:project}});assert.equal(rpc.status,0,rpc.stderr);
  const result=JSON.parse(rpc.stdout);data={...data,snapshot:result.state,revision:result.revision,reply:result.reply};render();
  if(removePoli){assert.equal(result.reply.ok,false);assert.ok(root.querySelector('#oc-prepare-result').textContent.includes('Poli'));assert.equal(data.snapshot.assignments.length,0);}
- else{assert.equal(result.reply.ok,true);assert.equal(data.snapshot.assignments.length,12);assert.equal(root.querySelectorAll('.oc-casino-envelope-rows tr').length,0);assert.equal(root.querySelector('#oc-only-notify-list').children.length,12);assert.ok(root.querySelector('#oc-only-notify-list').textContent.includes('4:30 p. m.'));assert.ok(root.querySelector('#oc-envelopes-empty').textContent.includes('realizados'));}
+ else{assert.equal(result.reply.ok,true);assert.equal(data.snapshot.assignments.length,12);assert.equal(root.querySelectorAll('.oc-casino-envelope-rows tr').length,12);
+   assert.ok(root.querySelector('.oc-envelope-money').textContent.includes('Previsto'));
+   assert.equal(root.querySelector('.oc-envelope-money button'),null);
+   const filter=root.querySelector('#oc-ready-only');filter.checked=true;filter.dispatchEvent(new w.Event('change'));
+   assert.equal(root.querySelectorAll('.oc-casino-envelope-rows tr').length,0);
+   assert.ok(root.querySelector('#oc-envelopes-empty').textContent.includes('listos para entregar'));}
  w.close();
 }
-scenario(false);scenario(true);process.stdout.write('OK: evento mañana → equipo de esta semana → sólo avisar sin pago futuro; falta de Poli visible junto al botón, sin guardado parcial.\n');
+scenario(false);scenario(true);process.stdout.write('OK: evento mañana → equipo de esta semana → sobres previstos sin habilitar el pago futuro; falta de Poli visible junto al botón, sin guardado parcial.\n');

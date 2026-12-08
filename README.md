@@ -26,9 +26,15 @@ El repositorio incluye los cambios de sobres semanales, citación y roles por tu
 
 Si ves un error de archivo faltante, comprueba que todos los archivos anteriores estén al lado de `app.py`. Si aparece un error sobre Components v2, confirma que subiste el `requirements.txt` nuevo y reinicia la aplicación para que se instale Streamlit 1.67.0.
 
-## Ejemplo del sábado 5 de diciembre y la siguiente semana
+## Prueba de sobres con la hoja de diciembre
 
-Activa el interruptor superior **Ver prueba de sobres: sábado 5 y próxima semana**. Es una demostración independiente, con datos ficticios en memoria y un reloj simulado al cierre del sábado 5/12/2026. Puedes desactivarla para volver a la sesión anterior o al modo compartido.
+Activa **Probar sobres con los eventos de diciembre**. El ejemplo principal abre en Sobres al cierre simulado del 8 de diciembre, antes de los eventos. Incluye los 11 eventos de la hoja y cinco de prueba la semana siguiente en Sophia, Esmeralda y Anakai. Los cuatro turnos de Javier se tomaron de la hoja. Su aviso de la próxima semana, el resto del reparto y los refuerzos son de prueba.
+
+Pulsa **Preparar sobres de esta semana** y revisa Anakai. El sobre previsto de Javier es de $1,100 y se entrega el 12 de diciembre a las 9:00 p. m. Usa **Día simulado** para avanzar y, en la ficha de cada evento terminado, confirma el evento y su asistencia. El filtro **Sólo listos para entregar** muestra los sobres que puedes marcar como entregados. **Reiniciar ejemplo de sobres** devuelve la demostración al principio.
+
+### Ejemplo anterior del sábado 5 de diciembre
+
+En el selector **Ejemplo**, elige **Ejemplo anterior del sábado 5**. Es una demostración independiente, con datos ficticios en memoria y un reloj simulado al cierre del sábado 5/12/2026. Puedes desactivarla para volver a la sesión anterior o al modo compartido.
 
 | Semana | Fecha | Casino | Estado inicial |
 | --- | --- | --- | --- |
@@ -36,7 +42,7 @@ Activa el interruptor superior **Ver prueba de sobres: sábado 5 y próxima sema
 | 2 | Sábado 12/12/2026, 6:30 p. m. a 11:30 p. m. | Anakai | 100 invitados; equipo por asignar |
 | 2 | Domingo 13/12/2026, 5:30 p. m. a 10:30 p. m. | Anakai | 100 invitados; equipo por asignar |
 
-La vista abre en Sobres. Pulsa **Preparar sobres de esta semana**: asignará automáticamente los eventos de Anakai, sin duplicados, según roles mínimos, mesas, casino habitual y rotación reciente. La lista de Esmeralda contiene 12 sobres y $4,060 por el trabajo simulado de la semana 1. Por ejemplo, el maestro de ceremonias recibe $500 por hoy y sus dos próximos turnos de Anakai aparecen sólo como avisos, con citación a las 5:00 p. m. del sábado y 4:00 p. m. del domingo. La citación es 90 minutos antes del inicio; los calendarios y el contrato conservan la hora real del evento. Los meseros reciben $320 por el evento de hoy.
+La vista abre en Sobres. Pulsa **Preparar sobres de esta semana**: asignará automáticamente los eventos de Anakai, sin duplicados, según roles mínimos, mesas, casino habitual y rotación reciente. La lista de Esmeralda contiene 12 sobres y $4,060 por el trabajo simulado de la semana 1. Por ejemplo, el maestro de ceremonias recibe $500 por hoy y su primer turno de Anakai se anota en el sobre, con citación a las 5:00 p. m. del sábado; el domingo queda en la planificación semanal. La citación es 90 minutos antes del inicio; los calendarios y el contrato conservan la hora real del evento. Los meseros reciben $320 por el evento de hoy.
 
 Volver a pulsar el botón conserva la asignación ya confirmada. En Personal puedes consultar los empleados que sólo trabajan la siguiente semana para avisarles por mensaje. En **Respaldo y pruebas → Reiniciar ejemplo de sobres** vuelve al escenario inicial.
 
@@ -46,7 +52,7 @@ Esta demostración usa una sesión separada: no introduce eventos ficticios en l
 
 Una sesión normal nueva abre con **51 registros predefinidos de la hoja**, con Esmeralda para los marcados en E y Sophia para el resto. Conserva varios cargos por persona (por ejemplo, Javier Martinez en Barra y Baños, y Viky en Mesero y Barra). Luis Real es Mesero de Sophia. S se interpreta como DJ/Sonido, V como Vigilante/Poli y P como Puerta, y L como Baños. Las lecturas dudosas se señalan en el apartado «Lecturas de la hoja por revisar»; se pueden corregir desde Personal.
 
-El directorio inicial no inventa eventos, turnos ni pagos. La demostración del interruptor superior sigue siendo una sesión separada con empleados y eventos ficticios, para probar sobres sin atribuir trabajos falsos al personal real.
+El directorio inicial no inventa eventos, turnos ni pagos. Los cambios de la demostración se guardan sólo en su sesión de prueba.
 
 Los cambios pasan por el servidor y se conservan al cambiar de sección dentro de **esa sesión de Streamlit**. El modo pruebas no es almacenamiento permanente: cerrar la sesión, recargar perdiendo la conexión o reiniciar la aplicación puede reiniciar los cambios. Tampoco comparte cambios entre distintos navegadores; cada sesión empieza con el mismo directorio predefinido. Para conservar y compartir las modificaciones, configura el modo compartido.
 
@@ -107,7 +113,7 @@ En los guardados debe aparecer **Guardado** en la cabecera. Si aparece un confli
 
 ### 6. Sobres y asignación semanal automática
 
-- **No hay selector de fecha.** La fecha de México determina la semana actual, de lunes a domingo, y la próxima semana completa. Puedes preparar los sobres el jueves.
+- **No hay selector de fecha.** La fecha de México determina la semana actual, de lunes a domingo, y la próxima semana completa. Puedes preparar los sobres antes del primer evento.
 - Abrir Sobres sólo consulta las listas. El botón **Preparar sobres de esta semana** permite prepararlos cualquier día: martes, jueves, domingo, etc. Usa la semana de lunes a domingo que contiene la fecha actual de México.
 - En **Personal**, abre **Equipo necesario para la siguiente semana**. Por cada evento revisa los mínimos automáticos y define la paga por rol. Guarda y luego pulsa **Preparar sobres de esta semana**: asigna automáticamente los eventos de la semana 2, conserva las asignaciones de la semana 1, compara los nombres y genera los sobres. Guardar necesidades por sí solo no ejecuta el acomodo.
 - Cada evento exige **1 Baños, 2 Barra, 1 Maestro de ceremonias, 1 Poli, 1 Puerta y 2 Cocina**. Puedes aumentar esos puestos, pero la preparación no permite reducirlos por debajo del mínimo. DJ es opcional.
@@ -117,14 +123,10 @@ En los guardados debe aparecer **Guardado** en la cabecera. Si aparece un confli
 - Esmeralda, Sophia y Regina priorizan personal habitual. Anakai prioriza trabajadores de otros salones con menos turnos allí durante los últimos 14 días. Entre personas con la misma prioridad se favorece a quien tenga menos trabajo reciente. Los datos antiguos no influyen en la rotación; este cambio no borra registros ni pagos. Se evita asignar una persona dos veces el mismo día y se detectan cruces de madrugada.
 - Si falta personal para algún puesto obligatorio o ni atendiendo tres mesas por mesero se cubre el servicio, se rechaza el acomodo semanal completo sin guardar cambios parciales. Agrega personal o corrige cantidades antes de repetir.
 - Puedes corregir cantidades y paga de la próxima semana. Los turnos con anticipos no se eliminan ni pueden quedar con paga inferior a lo entregado. No se cambian los turnos de semanas anteriores.
-- Sobres muestra cuatro listas desplegables: **Esmeralda, Sophia, Anakai y Regina**. Cada una contiene los sobres del personal que ya trabajó en la semana 1 y los recibirá en ese casino.
-- Un empleado aparece una sola vez, en el casino de su **último turno asignado de esta semana**, aunque trabaje en varios salones. No se usa su casino habitual ni el de sus eventos futuros para decidir la entrega.
-- La fila muestra únicamente nombre, próximos eventos con fecha, horario y casino, cantidad de eventos que cubre el pago y monto del sobre. El importe suma únicamente los eventos confirmados como realizados de esta semana a la tarifa de su rol; el número de eventos indica cuántos trabajos cubre ese pago. Los eventos de la siguiente semana son sólo avisos y no se suman al dinero.
-- Los hermanos escriben a mano **sólo el nombre y los próximos eventos** en el sobre, preparan el dinero y lo entregan al maestro de ceremonias para que lo reparta. El importe se consulta en pantalla; ya no se ofrece imprimir etiquetas en esta sección.
-- La lista incluye sólo personas con al menos un evento ya trabajado en esta semana. Quienes todavía no trabajan no generan un sobre de pago. Los cuatro casinos conservan su apartado aunque estén vacíos.
-- El botón se puede pulsar cualquier día, pero no adelanta salarios: si aún faltan eventos de la semana 1 por trabajar, sus pagas no se incluyen hasta confirmar que se realizaron. El sobre completo se entrega en el último turno de la semana 1. Preparar no cambia el estado de realización de los eventos.
-- Si alguien sólo trabaja la próxima semana aparece en **Personal → Personal por avisar**, con sus turnos para que Omar le envíe un mensaje manualmente. No se envían mensajes automáticamente. Si un empleado no trabaja la próxima semana, el espacio de próximos eventos del sobre queda en blanco.
-- Se quitó el apartado de saldos anteriores de la interfaz. Sus registros no se borran: se conservan en la base y en el respaldo. Sobres contiene solamente las cuatro listas y el botón de preparación; la configuración y avisos se consultan en Personal. Se quitó también el formulario de entregas del personal: Sobres es una lista para preparar el dinero, no una lista de deudas.
+- **Preparar sobres** calcula los importes previstos y el casino, día y hora de entrega de cada persona. La entrega corresponde al final de su último turno de la semana. Si termina de madrugada, aparece la fecha efectiva de salida.
+- Al terminar un evento, confirma la asistencia desde su ficha. Cuando todos los turnos correspondientes se hayan confirmado, el sobre queda listo. **Marcar entregado** registra el efectivo de los turnos pendientes. Si cambia el reparto o hay faltas, revisa el sobre impreso antes de pagar.
+- Puedes descargar las etiquetas en PDF. Cada sobre indica sólo el primer turno de la semana siguiente como aviso. Si alguien sólo trabaja la siguiente semana, aparece en **Sólo avisar**.
+- Al cambiar de semana, Sobres mantiene visibles los importes pendientes de la semana anterior, incluso si el último evento del domingo acaba el lunes.
 
 ### Tarifas por persona y evento
 
@@ -140,9 +142,9 @@ En los guardados debe aparecer **Guardado** en la cabecera. Si aparece un confli
 | Barra | $350 |
 | Poli | $300 |
 
-Pulsa **Preparar sobres de esta semana** para actualizar las listas. Dos eventos de mesero ya trabajados en la semana 1 suman **$640**. Si tiene dos eventos programados en la semana 2, aparecen anotados con horarios y casinos, pero no agregan dinero a ese sobre. En el último día de la semana 2 recibirá el pago de esos eventos una vez realizados y, si ya no tiene próximos turnos, el espacio de avisos queda vacío.
+Pulsa **Preparar sobres de esta semana** para actualizar las listas. Dos eventos de mesero ya trabajados en la semana 1 suman **$640**. Si tiene dos eventos programados en la semana 2, se anota el primero con horario y casino, pero no agregan dinero a ese sobre. En el último día de la semana 2 recibirá el pago de esos eventos una vez realizados y, si ya no tiene próximos turnos, el espacio de avisos queda vacío.
 
-Los apartados, abonos y liquidaciones del cliente pertenecen exclusivamente al contrato del evento. No intervienen en el importe de los sobres. Los registros históricos de pagos al personal se conservan en el respaldo por compatibilidad, pero esta lista no calcula saldos ni deduce anticipos. La preparación no reescribe los turnos ya realizados ni sus registros financieros. Garrotero es un rol adicional cuya cantidad se configura en Personal.
+Los apartados, abonos y liquidaciones del cliente pertenecen exclusivamente al contrato del evento. No intervienen en el importe de los sobres. El monto del sobre descuenta los pagos ya registrados para cada turno. La preparación no reescribe los turnos ya realizados ni sus registros financieros. Garrotero es un rol adicional cuya cantidad se configura en Personal.
 
 ### 7. Borrar un error de captura
 
@@ -236,6 +238,6 @@ Los avisos de Sobres y Personal por avisar muestran la fecha y hora de citación
 
 El botón completa también el equipo de los eventos pendientes desde hoy hasta el domingo de esta semana, además de planificar la siguiente. Conserva las personas, roles e importes de los turnos de esta semana ya asignados; no cambia eventos realizados ni asigna retroactivamente eventos anteriores sin confirmar.
 
-La sección **Sólo avisar** está visible en Sobres y se conserva también en Personal. Incluye a quienes tienen turnos pendientes en esta semana o la siguiente, pero ningún evento realizado que cobrar esta semana. Muestra nombre, evento, casino, rol y citación. No suma pagos futuros ni envía mensajes automáticamente.
+La sección **Sólo avisar** está visible en Sobres y se conserva también en Personal. Incluye a quienes tienen asignaciones de la siguiente semana y ningún turno que incluir en un sobre de esta semana. Muestra nombre, evento, casino, rol y citación. No suma pagos futuros ni envía mensajes automáticamente.
 
-El resultado o cualquier error de preparación aparece junto al botón. Si falta un puesto obligatorio (por ejemplo, Poli) se indica el evento y el puesto; la preparación se cancela sin guardar asignaciones parciales. Cero sobres puede ser correcto antes de trabajar: al terminar el evento, confirma «Evento realizado» para incorporar su paga.
+El resultado o cualquier error de preparación aparece junto al botón. Si falta un puesto obligatorio (por ejemplo, Poli) se indica el evento y el puesto; la preparación se cancela sin guardar asignaciones parciales. Los montos previstos se pueden preparar antes de trabajar. Confirma el evento y su asistencia para habilitar la entrega.

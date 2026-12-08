@@ -62,6 +62,8 @@ def test_sobres_demo_toggle_prepares_next_week_without_replacing_original_sessio
     original=at.session_state['test_store'].read()
     at.toggle[0].set_value(True).run()
     assert not at.exception
+    assert len(at.session_state['roster_demo_store'].read()[0]['events'])==16
+    at.selectbox[0].select('Ejemplo anterior del sábado 5').run()
     demo,revision=at.session_state['envelope_demo_store'].read()
     assert len(demo['events'])==3 and len(demo['assignments'])==12
     assert demo['events'][0]['startDate']=='2026-12-05'

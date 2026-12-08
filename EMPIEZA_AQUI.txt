@@ -33,9 +33,9 @@ Sin Secrets la app abre en MODO PRUEBAS con datos ficticios de sesión.
 Con Secrets conserva la configuración de tu base compartida.
 README.md explica los recorridos de prueba y el almacenamiento.
 
-EJEMPLO DEL SÁBADO 5/12/2026
-Activa arriba Ver prueba de sobres: sábado 5 y próxima semana.
-Se abre Sobres con el cierre simulado de Esmeralda: 12 sobres, $4,060.
-Pulsa Preparar sobres de esta semana para asignar automáticamente
-Anakai el sábado 12 y domingo 13. Esos turnos son sólo avisos.
-Desactiva el interruptor para volver a tus datos anteriores.
+PRUEBA CON LA HOJA DE DICIEMBRE
+Activa arriba Probar sobres con los eventos de diciembre.
+Pulsa Preparar sobres de esta semana y abre Anakai para ver a Javier.
+Avanza el día simulado y confirma los eventos con su asistencia para
+probar la entrega de los sobres. Desactiva la prueba para volver a
+tus datos anteriores. El ejemplo anterior sigue en el selector.

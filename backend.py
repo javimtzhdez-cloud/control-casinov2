@@ -62,11 +62,14 @@ def iso(value):
     if date.fromisoformat(s).isoformat()!=s: raise ValueError('Fecha inválida.')
     return s
 
-def schedule(day,start):
+def schedule(day,start,duration=5):
     day=iso(day)
     if not re.fullmatch(r'([01]\d|2[0-3]):[0-5]\d',str(start)): raise ValueError('Hora inválida.')
-    if start>'22:00': raise ValueError('El evento debe comenzar como máximo a las 10:00 p. m.')
-    begin=datetime.fromisoformat(day+'T'+start);end=begin+timedelta(hours=5)
+    duration=integer(duration,5,6)
+    if start>('22:00' if duration==5 else '21:00'):
+        raise ValueError('El evento debe comenzar como máximo a las 10:00 p. m.' if duration==5
+                         else 'El evento debe terminar como máximo a las 3:00 a. m.')
+    begin=datetime.fromisoformat(day+'T'+start);end=begin+timedelta(hours=duration)
     return end.date().isoformat(),end.strftime('%H:%M')
 
 def reporting_time(event):
@@ -123,8 +126,9 @@ def validate(raw, now=None):
         if not isinstance(e,dict): raise ValueError('Evento inválido.')
         eid=take_id(e);name=text(e.get('name'),120);casino=integer(e.get('casinoId'),1,4)
         if not name: raise ValueError('El evento necesita un nombre.')
-        day=iso(e.get('startDate'));start=text(e.get('startTime'),5);end_day,end_time=schedule(day,start)
-        if e.get('endDate')!=end_day or e.get('endTime')!=end_time: raise ValueError('La duración debe ser de cinco horas.')
+        day=iso(e.get('startDate'));start=text(e.get('startTime'),5);duration=integer(e.get('durationHours',5),5,6)
+        end_day,end_time=schedule(day,start,duration)
+        if e.get('endDate')!=end_day or e.get('endTime')!=end_time: raise ValueError('El fin no coincide con la duración del evento.')
         details=e.get('details') or {}
         if not isinstance(details,dict): raise ValueError('Ficha inválida.')
         d={}
@@ -165,6 +169,7 @@ def validate(raw, now=None):
         out['events'].append({'id':eid,'casinoId':casino,'name':name,'type':text(e.get('type','Evento'),80),
             'startDate':day,'startTime':start,'endDate':end_day,'endTime':end_time,'details':d,
             'totalCents':total,'payments':payments,'completed':completed,'staffing':staffing})
+        if duration!=5: out['events'][-1]['durationHours']=duration
     events={e['id']:e for e in out['events']}
     for cid in range(1,5):
         ordered=sorted([e for e in out['events'] if e['casinoId']==cid],key=lambda e:e['startDate']+'T'+e['startTime'])
@@ -181,7 +186,11 @@ def validate(raw, now=None):
         assigned.add(key)
         role=a.get('role',people[pid]['role'])
         if role not in ROLES: raise ValueError('Rol de turno inválido.')
+        attended=a.get('attended',True)
+        if not isinstance(attended,bool) or (not attended and not events[eid]['completed']):
+            raise ValueError('La asistencia sólo se confirma al terminar el evento.')
         out['assignments'].append({'id':aid,'personId':pid,'eventId':eid,'payCents':integer(a.get('payCents'),0),'role':role})
+        if not attended: out['assignments'][-1]['attended']=False
     for pid in people:
         shifts=sorted([events[a['eventId']] for a in out['assignments'] if a['personId']==pid],key=lambda e:e['startDate']+'T'+e['startTime'])
         for first,second in zip(shifts,shifts[1:]):
@@ -193,6 +202,11 @@ def validate(raw, now=None):
         paid[aid]=paid.get(aid,0)+amount
         if paid[aid]>assignments[aid]['payCents']: raise ValueError('El pago al trabajador supera el importe de su turno.')
         out['staffPayments'].append({'id':sid,'assignmentId':aid,'date':pay_day,'amount':amount,'method':p['method']})
+    if 'preparedEnvelopes' in raw:
+        prepared=raw['preparedEnvelopes']
+        if not isinstance(prepared,list) or len(prepared)>4000: raise ValueError('Preparación de sobres inválida.')
+        out['preparedEnvelopes']=[{'personId':identifier(item['personId']),'week':iso(item['week']),
+            'signature':text(item['signature'],3000)} for item in prepared]
     return out
 
 def assign_auto(snapshot,event_id,role,count,pay):
@@ -350,7 +364,7 @@ def envelopes(data,reference=None):
             e=events[str(a['eventId'])]
             if str(start)<=e['startDate']<str(next_start):
                 this_week.append(e)
-                if e['completed']:
+                if e['completed'] and a.get('attended',True):
                     amount=PAY_RATES.get(a.get('role',person['role']),a['payCents'])
                     jobs.append({'assignment':a,'event':e,'earnedCents':amount,'balance':amount})
             if not e['completed'] and str(next_start)<=e['startDate']<str(next_end):
@@ -367,6 +381,76 @@ def envelopes(data,reference=None):
         if person.get('active',True) or jobs or upcoming:
             result.append({'person':person,'amount':sum(j['balance'] for j in jobs),'jobs':jobs,'eventCount':len(jobs),'next':upcoming[0] if upcoming else None,'upcoming':upcoming,'delivery':last['endDate'] if last else None,'deliveryEvent':last,'deliveryCasinoId':last['casinoId'] if last else None,'masters':masters})
     return result
+
+def payment_envelopes(data, reference=None, include_previous=False):
+    """Vista de preparación y entrega. El saldo usa la paga guardada de cada turno."""
+    start,_,_=week_window(reference)
+    events={e['id']:e for e in data['events']}
+    paid={}
+    for payment in data['staffPayments']:
+        key=payment['assignmentId']
+        paid[key]=paid.get(key,0)+payment['amount']
+    weeks=[start]
+    if include_previous:
+        weeks.insert(0,start-timedelta(days=7))
+    rows=[]
+    for week in weeks:
+        end=week+timedelta(days=7)
+        for row in envelopes(data,week):
+            jobs=[]
+            absent=False
+            for assignment in data['assignments']:
+                if assignment['personId']!=row['person']['id']: continue
+                event=events[assignment['eventId']]
+                if not str(week)<=event['startDate']<str(end): continue
+                if not assignment.get('attended',True):
+                    absent=True
+                    continue
+                balance=max(0,assignment['payCents']-paid.get(assignment['id'],0))
+                jobs.append({'assignment':assignment,'event':event,'balance':balance})
+            if not jobs: continue
+            jobs.sort(key=lambda job:(job['event']['endDate'],job['event']['endTime']))
+            last=jobs[-1]['event']
+            amount=sum(job['balance'] for job in jobs)
+            ready=all(job['event']['completed'] for job in jobs)
+            if week!=start and not amount: continue
+            rows.append({**row,'week':str(week),'jobs':jobs,'amount':amount,
+                'ready':ready,'absent':absent,'deliveryEvent':last,
+                'delivery':last['endDate'],'deliveryCasinoId':last['casinoId']})
+    return sorted(rows,key=lambda row:(row['delivery'],row['deliveryEvent']['endTime'],row['person']['name'].casefold()))
+
+
+def remember_prepared_envelopes(data, reference=None):
+    start,_,_=week_window(reference)
+    previous=str(start-timedelta(days=7))
+    saved=[item for item in data.get('preparedEnvelopes',[]) if item['week']==previous]
+    for row in payment_envelopes(data,reference):
+        if not row['amount']: continue
+        jobs=[[j['assignment']['id'],j['assignment']['role'],j['balance'],
+               j['event']['endDate'],j['event']['endTime'],j['event']['casinoId']] for j in row['jobs']]
+        jobs.sort(key=lambda job:job[0])
+        next_event=row['next']
+        notice=[next_event[key] for key in ('id','startDate','startTime','casinoId','assignedRole')] if next_event else None
+        signature=json.dumps([jobs,notice],ensure_ascii=False,separators=(',',':'))
+        saved.append({'personId':row['person']['id'],'week':row['week'],'signature':signature})
+    if not saved and 'preparedEnvelopes' not in data: return data
+    return {**data,'preparedEnvelopes':saved}
+
+
+def deliver_envelope(snapshot, person_id, week, reference=None):
+    data=validate(snapshot)
+    reference=reference or today()
+    week=iso(week)
+    row=next((row for row in payment_envelopes(data,reference,include_previous=True)
+        if row['person']['id']==identifier(person_id) and row['week']==week),None)
+    if not row or not row['amount']: raise ValueError('El sobre ya se entregó o no tiene saldo.')
+    if not row['ready']: raise ValueError('Confirma los eventos trabajados antes de entregar el sobre.')
+    for job in row['jobs']:
+        if job['balance']:
+            data['staffPayments'].append({'id':uid(),'assignmentId':job['assignment']['id'],
+                'date':str(reference),'amount':job['balance'],'method':'Efectivo'})
+    return validate(data)
+
 
 def envelope_groups(data,reference=None):
     """Un solo sobre por persona: último salón donde trabaja esta semana."""
@@ -494,4 +578,55 @@ def envelope_demo_data(reference=ENVELOPE_DEMO_DAY):
                 for need in plan:
                     if need['count']: data=assign_auto(data,event['id'],need['role'],need['count'],need['payCents'])
                 next(e for e in data['events'] if e['id']==event['id'])['completed']=True
+        return validate(data)
+
+
+ROSTER_DEMO_DAY=date(2026,12,8)
+
+def roster_demo_data():
+    """Hoja del 9 al 13 de diciembre y cinco eventos ficticios del 14 al 20."""
+    with simulation_clock(ROSTER_DEMO_DAY):
+        data=default_data()
+        # Refuerzos ficticios para los cuatro eventos simultáneos de la hoja.
+        for role,count in [('Maestro de ceremonias',1),('Baños',2),('Barra',5),
+                           ('Cocina',4),('Poli',2),('Puerta',1),('Mesero',7)]:
+            for i in range(count):
+                data['personnel'].append({'id':uid(),'name':f'Refuerzo de prueba · {role} {i+1}',
+                    'role':role,'casino':CASINOS[i%4]})
+        rows=[
+            (9,2,'21:00',180,'Posada'),(10,2,'15:00',350,'Posada'),
+            (11,2,'20:00',200,'XV años'),(12,2,'19:00',200,'XV años'),
+            (13,2,'18:00',145,'Boda'),(11,1,'15:00',300,'Posada'),
+            (10,3,'19:00',80,'Posada'),(11,3,'21:00',100,'Posada'),
+            (12,3,'16:00',140,'Posada'),(11,4,'19:00',25,'Posada'),
+            (13,4,'15:00',100,'Baby shower'),
+            (16,2,'18:00',100,'Posada'),(17,1,'19:00',90,'Posada'),
+            (18,3,'19:00',120,'Posada'),(19,2,'20:00',150,'XV años'),
+            (20,1,'16:00',100,'Boda'),
+        ]
+        for index,(day,cid,hour,guests,kind) in enumerate(rows,1):
+            start=f'2026-12-{day:02d}'
+            duration=6 if index==3 else 5
+            end,end_time=schedule(start,hour,duration)
+            data['events'].append({'durationHours':duration,'id':f'roster_demo_{index:02d}','casinoId':cid,
+                'name':f'{kind} · {CASINOS[cid-1]}'+(' (prueba)' if day>=16 else ''),
+                'type':kind,'startDate':start,'startTime':hour,'endDate':end,'endTime':end_time,
+                'details':{'personas':str(guests)},'payments':[],'completed':False,'staffing':[]})
+            if index<=11:
+                copas='No' if index in {3,11} else 'Sí'
+                martinis='No' if index in {3,7,10,11} else 'Sí'
+                data['events'][-1]['details']['otros']=f'Copeado: {copas}. Barra de martinis: {martinis}. Show: No.'
+        javier=next(p for p in data['personnel'] if p['name']=='Javier Martinez')
+        for index,role in [(1,'Baños'),(2,'Barra'),(6,'Baños'),(9,'Baños'),(13,'Baños')]:
+            data['assignments'].append({'id':uid(),'personId':javier['id'],
+                'eventId':f'roster_demo_{index:02d}','role':role,'payCents':PAY_RATES[role]})
+        # Este turno permite probar una entrega desde la primera noche.
+        data['personnel'].append({'id':'roster_demo_solo','name':'Prueba · Sólo primer evento',
+            'role':'DJ','casino':'Sophia'})
+        data['assignments'].append({'id':uid(),'personId':'roster_demo_solo',
+            'eventId':'roster_demo_01','role':'DJ','payCents':PAY_RATES['DJ']})
+        # La hoja termina el 12 para Javier. El resto del reparto es simulado.
+        javier['active']=False
+        data=prepare_envelopes(data)
+        next(p for p in data['personnel'] if p['id']==javier['id'])['active']=True
         return validate(data)

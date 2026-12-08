@@ -334,3 +334,6 @@
 #calderon-design .oc-extra-role{display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer}
 #calderon-design .oc-extra-role input{width:17px;height:17px;margin:0;flex:none}
 @media(max-width:600px){#calderon-design #oc-person-extra-roles{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+#oc-attendance { margin-block: .75rem; }
+.oc-attendance-row { display: block; }
