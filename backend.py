@@ -87,7 +87,8 @@ def pricing(details):
 
 PAY_RATES={'Mesero':32000,'Garrotero':27000,'Baños':25000,'Cocina':30000,'DJ':50000,'Maestro de ceremonias':50000,'Puerta':30000,'Barra':35000,'Poli':30000}
 
-FIXED_STAFF={'Baños':1,'Barra':2,'Maestro de ceremonias':1,'Poli':1,'Puerta':1,'Cocina':2}
+FIXED_STAFF={'Barra':2,'Maestro de ceremonias':1,'Cocina':1,'DJ':1,'Garrotero':1}
+OPTIONAL_STAFF={'Baños':1,'Puerta':1,'Poli':1}
 
 def staffing_requirements(personas):
     guests=integer(personas,1,10000)
@@ -272,7 +273,7 @@ def week_window(reference=None):
     monday=reference-timedelta(days=reference.weekday())
     return monday,monday+timedelta(days=7),monday+timedelta(days=14)
 
-def prepare_week(snapshot,reference=None,week_offset=1,event_ids=None,preserve_existing=False):
+def prepare_week(snapshot,reference=None,week_offset=1,event_ids=None,preserve_existing=False,minimum_only=False):
     """Completa planes de la próxima semana sin duplicar; todo o ningún cambio."""
     data=deepcopy(snapshot);monday,_,_=week_window(reference)
     start=monday+timedelta(days=7*week_offset);end=start+timedelta(days=7)
@@ -281,6 +282,9 @@ def prepare_week(snapshot,reference=None,week_offset=1,event_ids=None,preserve_e
         assigned=[a for a in data['assignments'] if str(a['eventId'])==str(event['id'])]
         people={str(p['id']):p for p in data['personnel']}
         for need in event.get('staffing',[]):
+            role=need['role']
+            if minimum_only and role in OPTIONAL_STAFF: continue
+            target=FIXED_STAFF.get(role,need['count']) if minimum_only else need['count']
             matching=[a for a in data['assignments'] if str(a['eventId'])==str(event['id']) and a.get('role',people[str(a['personId'])]['role'])==need['role']]
             def paid(a): return sum(p['amount'] for p in data['staffPayments'] if str(p['assignmentId'])==str(a['id']))
             excess=len(matching)-need['count']
@@ -295,7 +299,7 @@ def prepare_week(snapshot,reference=None,week_offset=1,event_ids=None,preserve_e
                 if assignment['payCents']>0 and paid(assignment)>=assignment['payCents']: continue
                 if need['payCents']<paid(assignment): raise ValueError('La nueva paga sería menor que los anticipos entregados. No se guardó ningún cambio semanal.')
                 assignment['payCents']=need['payCents']
-            missing=need['count']-len(matching)
+            missing=target-len(matching)
             if missing>0:
                 try: data=assign_auto(data,event['id'],need['role'],missing,need['payCents'])
                 except ValueError as error: raise ValueError(f"{event['name']} ({event['startDate']}): {error} No se guardó ningún cambio semanal.") from error
@@ -318,9 +322,11 @@ def prepare_envelopes(snapshot,reference=None):
         for role in ROLES:
             default_pay=next((a['payCents'] for a in shifts if a.get('role',people[str(a['personId'])]['role'])==role),50000)
             need=old.get(role,{})
-            count=req['preferredWaiters'] if role=='Mesero' else max(FIXED_STAFF.get(role,0),need.get('count',sum(a.get('role',people[str(a['personId'])]['role'])==role for a in shifts)))
+            existing=sum(a.get('role',people[str(a['personId'])]['role'])==role for a in shifts)
+            default_count=max(existing,OPTIONAL_STAFF.get(role,0))
+            count=req['preferredWaiters'] if role=='Mesero' else max(FIXED_STAFF.get(role,0),need.get('count',default_count))
             if event['startDate']<str(start):
-                count=max(count,sum(a.get('role',people[str(a['personId'])]['role'])==role for a in shifts))
+                count=max(count,existing)
             plan.append({'role':role,'count':count,'payCents':PAY_RATES.get(role,need.get('payCents',default_pay))})
         plans[event['id']]=plan
     reduced=set();trimmed=set()
@@ -339,8 +345,8 @@ def prepare_envelopes(snapshot,reference=None):
                 next(n for n in event['staffing'] if n['role']=='Mesero')['count']=count
         try:
             ids={str(e['id']) for e in targets}
-            data=prepare_week(data,reference,week_offset=0,event_ids=ids,preserve_existing=True)
-            data=prepare_week(data,reference,event_ids=ids)
+            data=prepare_week(data,reference,week_offset=0,event_ids=ids,preserve_existing=True,minimum_only=True)
+            data=prepare_week(data,reference,event_ids=ids,minimum_only=True)
             break
         except ValueError as error:
             cause=error
@@ -367,6 +373,16 @@ def prepare_envelopes(snapshot,reference=None):
             data=extra
             next(n for e in data['events'] if e['id']==event['id'] for n in e['staffing'] if n['role']=='Mesero')['count']+=1
             changed=True
+    # Sólo después de cubrir los mínimos se intentan los puestos y refuerzos flexibles.
+    for event in sorted(targets,key=lambda e:(e['startDate'],e['startTime'],e['casinoId'])):
+        plan=next(e['staffing'] for e in data['events'] if e['id']==event['id'])
+        for need in plan:
+            role=need['role']
+            if role=='Mesero': continue
+            missing=need['count']-sum(a['eventId']==event['id'] and a['role']==role for a in data['assignments'])
+            for _ in range(missing):
+                try: data=assign_auto(data,event['id'],role,1,need['payCents'])
+                except InsufficientStaff: break
     return validate(data)
 
 def weekly_notices(data,reference=None):
@@ -607,7 +623,7 @@ def envelope_demo_data(reference=ENVELOPE_DEMO_DAY):
         for day,cid,hour,guests,title in dates:
             end,end_time=schedule(str(day),hour)
             req=staffing_requirements(guests)
-            plan=[{'role':r,'count':(req['preferredWaiters'] if r=='Mesero' else FIXED_STAFF.get(r,1 if r in ['DJ','Garrotero'] else 0)),'payCents':PAY_RATES[r]} for r in ROLES]
+            plan=[{'role':r,'count':(req['preferredWaiters'] if r=='Mesero' else {**FIXED_STAFF,**OPTIONAL_STAFF,'Cocina':2}.get(r,0)),'payCents':PAY_RATES[r]} for r in ROLES]
             event={'id':uid(),'casinoId':cid,'name':title,'type':'Boda','startDate':str(day),'startTime':hour,'endDate':end,'endTime':end_time,'details':{'personas':str(guests),'precioPersona':'250','contratante':'Cliente ficticio de prueba','carne':'Lomo natural'},'payments':[],'completed':False,'staffing':plan}
             data['events'].append(event)
             if day==week_one:
@@ -625,7 +641,7 @@ def roster_demo_data():
         data=default_data()
         # Refuerzos ficticios para los cuatro eventos simultáneos de la hoja.
         for role,count in [('Maestro de ceremonias',1),('Baños',2),('Barra',5),
-                           ('Cocina',4),('Poli',2),('Puerta',1),('Mesero',7)]:
+                           ('Cocina',4),('Poli',2),('Puerta',1),('Mesero',7),('DJ',2),('Garrotero',2)]:
             for i in range(count):
                 data['personnel'].append({'id':uid(),'name':f'Refuerzo de prueba · {role} {i+1}',
                     'role':role,'casino':CASINOS[i%4]})
@@ -658,11 +674,12 @@ def roster_demo_data():
                 'eventId':f'roster_demo_{index:02d}','role':role,'payCents':PAY_RATES[role]})
         # Este turno permite probar una entrega desde la primera noche.
         data['personnel'].append({'id':'roster_demo_solo','name':'Prueba · Sólo primer evento',
-            'role':'DJ','casino':'Sophia'})
+            'role':'DJ','casino':'Sophia','active':False})
         data['assignments'].append({'id':uid(),'personId':'roster_demo_solo',
             'eventId':'roster_demo_01','role':'DJ','payCents':PAY_RATES['DJ']})
         # La hoja termina el 12 para Javier. El resto del reparto es simulado.
         javier['active']=False
         data=prepare_envelopes(data)
-        next(p for p in data['personnel'] if p['id']==javier['id'])['active']=True
+        for p in data['personnel']:
+            if p['id'] in {javier['id'],'roster_demo_solo'}: p['active']=True
         return validate(data)

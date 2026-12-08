@@ -225,7 +225,7 @@ def test_prepare_button_on_tuesday_does_not_pay_scheduled_weekend_work():
         if event['startDate'] in ['2026-11-20','2026-11-21']:
             for role,count in {**FIXED_STAFF,'Mesero':1}.items():s=assign_auto(s,event['id'],role,count,PAY_RATES[role])
     before=deepcopy(s);prepared=prepare_envelopes(s,'2026-11-17')
-    assert s==before and len(prepared['assignments'])==37
+    assert s==before and len(prepared['assignments'])==28
     assert prepared['staffPayments']==[] and not any(e['completed'] for e in prepared['events'])
     ana=next(r for r in envelopes(prepared,'2026-11-17') if r['person']['id']=='ana')
     assert ana['amount']==0 and len(ana['jobs'])==0 and len(ana['upcoming'])==2
@@ -260,7 +260,11 @@ def test_preparing_current_and_next_week_is_atomic_when_next_week_fails():
     s=empty_state();s['personnel']=[dict(id='ana',name='Ana',role='Mesero',casino='Esmeralda')]
     for day,role in [('2026-11-20','Mesero'),('2026-11-27','DJ')]:
         e=event_on(day);e['details']['personas']='20';e['staffing']=[dict(role=role,count=1,payCents=50000)];s['events'].append(e)
-    add_fixed_team(s)
+    add_fixed_team(s,2)
+    s['personnel'].append(dict(id='ana2',name='Ana 2',role='Mesero',casino='Sophia'))
+    djs=[p for p in s['personnel'] if p['role']=='DJ']
+    s['personnel'].remove(djs[-1])
+    extra=event_on('2026-11-27',casino=2);extra['details']['personas']='20';s['events'].append(extra)
     before=deepcopy(s)
     with pytest.raises(ValueError,match='DJ'):prepare_envelopes(s,'2026-11-17')
     assert s==before
@@ -276,8 +280,9 @@ def add_fixed_team(state,multiplier=1):
 def test_waiters_usually_two_tables_with_an_odd_table_and_cap_three(guests,tables,normal,minimum):
     req=staffing_requirements(guests)
     assert (req['tables'],req['preferredWaiters'],req['minimumWaiters'])==(tables,normal,minimum)
-    assert req['Baños']==1 and req['Barra']==2 and req['Cocina']==2
-    assert req['Maestro de ceremonias']==req['Poli']==req['Puerta']==1
+    assert req['Barra']==2 and req['Cocina']==1
+    assert req['Maestro de ceremonias']==req['DJ']==req['Garrotero']==1
+    assert not {'Baños','Poli','Puerta'}&req.keys()
 
 
 def staff_scenario(guests,waiters,casinos=1):
@@ -293,7 +298,7 @@ def staff_scenario(guests,waiters,casinos=1):
 def test_required_positions_override_a_plan_with_zero_staff():
     s=staff_scenario(45,2);out=prepare_envelopes(s,'2026-11-17')
     counts={r:sum(a['role']==r for a in out['assignments']) for r in ROLES}
-    assert counts=={'Mesero':2,'Maestro de ceremonias':1,'DJ':0,'Cocina':2,'Baños':1,'Poli':1,'Puerta':1,'Barra':2,'Garrotero':0}
+    assert counts=={'Mesero':2,'Maestro de ceremonias':1,'DJ':1,'Cocina':1,'Baños':0,'Poli':0,'Puerta':0,'Barra':2,'Garrotero':1}
     assert all(a['payCents']==PAY_RATES[a['role']] for a in out['assignments'])
     assert prepare_envelopes(out,'2026-11-17')==out
 
@@ -325,10 +330,11 @@ def test_allocates_remaining_waiters_without_stealing_another_casinos_minimum():
     assert prepare_envelopes(out,'2026-11-17')==out
 
 
-def test_missing_fixed_role_never_uses_waiter_fallback_to_ignore_it():
-    s=staff_scenario(60,3);s['personnel']=[p for p in s['personnel'] if p['role']!='Baños']
+@pytest.mark.parametrize('missing',['Cocina','Barra','Garrotero','DJ','Maestro de ceremonias'])
+def test_missing_fixed_role_never_uses_waiter_fallback_to_ignore_it(missing):
+    s=staff_scenario(60,3);s['personnel']=[p for p in s['personnel'] if p['role']!=missing]
     before=deepcopy(s)
-    with pytest.raises(ValueError,match='Baños'):prepare_envelopes(s,'2026-11-17')
+    with pytest.raises(ValueError,match=missing):prepare_envelopes(s,'2026-11-17')
     assert s==before
 
 
@@ -339,9 +345,9 @@ def test_event_requires_guest_count_before_automatic_staffing():
 
 def test_fixed_rates_for_every_role_and_garrotero_is_supported():
     s=staff_scenario(20,1)
-    for role in ['Garrotero','DJ']:
+    for role in ['Baños','Poli','Puerta','Cocina']:
         s['personnel'].append(dict(id=uid(),name=role+' de prueba',role=role,casino='Esmeralda'))
-        next(n for n in s['events'][0]['staffing'] if n['role']==role)['count']=1
+        next(n for n in s['events'][0]['staffing'] if n['role']==role)['count']=2 if role=='Cocina' else 1
     prepared=prepare_envelopes(s,'2026-11-17')
     assert len(prepared['assignments'])==11
     assert {a['role'] for a in prepared['assignments']}==set(ROLES)
@@ -554,16 +560,15 @@ def test_current_week_existing_turn_is_kept_and_past_unconfirmed_is_not_assigned
         assert not any(a['eventId']==old['id'] for a in out['assignments'])
 
 
-def test_tomorrow_missing_poli_reports_error_and_does_not_save_partial_team():
-    with simulation_clock('2026-12-05'):
-        s=envelope_demo_data();event=s['events'][0]
-        event.update(startDate='2026-12-06',endDate='2026-12-06',completed=False)
-        s['events']=[event];s['assignments']=[]
-        for p in s['personnel']:
-            if p['role']=='Poli':p['active']=False
-        before=deepcopy(s)
-        with pytest.raises(ValueError,match='Poli'):prepare_envelopes(s,'2026-12-05')
-        assert s==before
+def test_optional_staff_can_be_missing_even_when_requested_and_kitchen_can_run_with_one():
+    source=staff_scenario(20,1)
+    for need in source['events'][0]['staffing']:
+        if need['role'] in {'Baños','Poli','Puerta','Cocina'}: need['count']=2
+    result=prepare_envelopes(source,'2026-11-17')
+    roles=[a['role'] for a in result['assignments']]
+    assert roles.count('Cocina')==1
+    assert not {'Baños','Poli','Puerta'}&set(roles)
+    assert prepare_envelopes(result,'2026-11-17')==result
 
 
 def test_vigilante_correction_only_updates_known_seed_cards_and_keeps_turn_history():
