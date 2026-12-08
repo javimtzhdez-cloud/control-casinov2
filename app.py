@@ -129,6 +129,12 @@ if command and command.get('id')!=st.session_state.get('last_request'):
                 changed=assign_auto(current,command.get('eventId'),command.get('role'),command.get('count'),command.get('payCents'))
                 snapshot,revision=store.save(changed,base,request_id,actor)
                 reply.update(ok=True,message='Personal asignado y guardado')
+            elif kind=='replace_staff':
+                current,current_rev=store.read()
+                if base!=current_rev: raise Conflict('El equipo cambió en otra sesión. Revisa las opciones antes de guardar.')
+                changed=rules.replace_staff(current,command.get('eventId'),command.get('assignmentId'),command.get('personId'))
+                snapshot,revision=store.save(changed,base,request_id,actor)
+                reply.update(ok=True,message='Reemplazo guardado.')
             elif kind=='refresh': reply.update(ok=True,message='Datos actualizados',refresh=True)
             elif kind in ['prepare_week','prepare_envelopes']:
                 current,current_rev=store.read()

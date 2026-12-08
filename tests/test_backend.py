@@ -625,3 +625,27 @@ def test_roster_envelope_prepares_javier_pays_after_last_shift_and_respects_atte
         assert sum(p['amount'] for p in paid['staffPayments'])==75000
         assert envelope(paid)['amount']==0
         with pytest.raises(ValueError,match='ya se entregó'):deliver_envelope(paid,javier['id'],row['week'])
+
+
+def test_replace_staff_preserves_role_and_recalculates_envelopes_without_attendance():
+    from backend import roster_demo_data, replace_staff, payment_envelopes, simulation_clock
+    with simulation_clock('2026-12-08'):
+        data=roster_demo_data()
+        javier=next(p for p in data['personnel'] if p['name']=='Javier Martinez')
+        ernesto=next(p for p in data['personnel'] if p['name']=='Ernesto Gonzalez')
+        shift=next(a for a in data['assignments'] if a['personId']==javier['id'])
+        wrong_role=next(p for p in data['personnel'] if p['role']=='Cocina')
+        with pytest.raises(ValueError,match='cubrir este puesto'):
+            replace_staff(data,shift['eventId'],shift['id'],wrong_role['id'])
+        occupied=next(a for a in data['assignments'] if a['eventId']==shift['eventId'] and a['role']=='Barra')
+        busy=next(p for p in data['personnel'] if p['id']==occupied['personId'])
+        busy['roles']=list(set(busy['roles']+[shift['role']]))
+        with pytest.raises(ValueError,match='ya tiene un turno'):
+            replace_staff(data,shift['eventId'],shift['id'],occupied['personId'])
+        changed=replace_staff(data,shift['eventId'],shift['id'],ernesto['id'])
+        rows={r['person']['id']:r for r in payment_envelopes(changed)}
+        assert rows[javier['id']]['amount']==85000
+        replacement=next(j for j in rows[ernesto['id']]['jobs'] if j['event']['id']==shift['eventId'])
+        assert replacement['balance']==25000 and replacement['assignment']['role']=='Baños'
+        assert replacement['assignment']['replacedPersonIds']==[javier['id']]
+        assert 'attended' not in replacement['assignment']

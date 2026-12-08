@@ -67,6 +67,21 @@
         </form>
       </div>
       <p class="oc-personnel-status" id="oc-personnel-status" role="status"></p>
+      <details class="oc-weekly-settings" id="oc-replacement">
+        <summary>Cambiar personal de un evento</summary>
+        <form id="oc-replacement-form" class="oc-booking">
+          <label>Evento<select name="evento" required></select></label>
+          <label>Persona que falta<select name="saliente" required></select></label>
+          <label>Reemplazo disponible<select name="reemplazo" required></select></label>
+          <div id="oc-replacement-notice" hidden>
+            <label>Aviso para el reemplazo<textarea rows="3" readonly></textarea></label>
+            <button type="button" class="oc-text-button" id="oc-copy-replacement">Copiar aviso</button>
+            <a class="oc-text-button" target="_blank" rel="noopener noreferrer" id="oc-whatsapp-replacement">Abrir WhatsApp</a>
+          </div>
+          <p id="oc-replacement-status" class="oc-config-help" role="status"></p>
+          <button type="submit" class="oc-primary oc-small-primary">Guardar reemplazo</button>
+        </form>
+      </details>
       <div class="oc-personnel-directory-heading"><h3>Directorio</h3><span id="oc-personnel-count">0 personas</span></div>
       <div id="oc-personnel-empty" class="oc-personnel-empty">Aún no hay personal registrado.<span>Agrega al primer integrante de tu equipo.</span></div>
       <table class="oc-personnel-table" id="oc-personnel-table" hidden>

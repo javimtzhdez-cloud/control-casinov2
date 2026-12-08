@@ -23,13 +23,15 @@ function scenario(removePoli){
 scenario(false);scenario(true);process.stdout.write('OK: evento mañana → equipo de esta semana → sobres previstos sin habilitar el pago futuro; falta de Poli visible junto al botón, sin guardado parcial.\n');
 
 
-function overnightCalendar(){
+function rosterCalendarAndReplacement(){
  const dom=new JSDOM('<div id="host"></div>',{runScripts:'dangerously',url:'https://week.invalid'}),w=dom.window;
  const root=w.document.querySelector('#host').attachShadow({mode:'open'});root.innerHTML=fs.readFileSync(project+'/ui.html','utf8');
  w.eval(fs.readFileSync(project+'/ui.js','utf8').replace('export default function','window.mount=function'));
  const seed=spawnSync('python',['-c',"import json;from backend import *;print(json.dumps(dict(snapshot=roster_demo_data(),revision=0,today='2026-12-08',initialPage='disponibilidad',rates=PAY_RATES)))"],{encoding:'utf8',env:{...process.env,PYTHONPATH:project}});
  assert.equal(seed.status,0,seed.stderr);
- w.mount({parentElement:root,data:JSON.parse(seed.stdout),setTriggerValue:()=>assert.fail('Consultar el día no cambia los eventos')});
+ let data=JSON.parse(seed.stdout),pending=[];
+ const mount=()=>w.mount({parentElement:root,data,setTriggerValue:(_,command)=>pending.push(command)});
+ mount();
  const sophia=root.querySelector('#oc-casino-2'),anakai=root.querySelector('#oc-casino-3');
  sophia.querySelector('[data-date="2026-12-10"]').click();
  assert.match(sophia.querySelector('.oc-selection').textContent,/día anterior.*Ocupado hasta las 2:00 a. m./);
@@ -42,6 +44,30 @@ function overnightCalendar(){
  assert.match(anakai.querySelector('.oc-event-result').textContent,/4:00 p. m. — 9:00 p. m./);
  root.querySelector('[data-oc-page="disponibilidad"]').click();
  assert.match(anakai.querySelector('.oc-selection').textContent,/día anterior.*Ocupado hasta las 2:00 a. m./);
+ assert.equal(pending.length,0);
+ root.querySelector('[data-oc-page="personal"]').click();
+ const form=root.querySelector('#oc-replacement-form');
+ const pick=(select,value)=>{select.value=value;select.dispatchEvent(new w.Event('change'));};
+ const javier=data.snapshot.personnel.find(p=>p.name==='Javier Martinez');
+ const ernesto=data.snapshot.personnel.find(p=>p.name==='Ernesto Gonzalez');
+ const shift=data.snapshot.assignments.find(a=>a.personId===javier.id&&a.eventId==='roster_demo_01');
+ pick(form.elements.evento,shift.eventId);
+ pick(form.elements.saliente,shift.id);
+ assert.ok([...form.elements.reemplazo.options].some(o=>o.value===ernesto.id));
+ assert.ok(![...form.elements.reemplazo.options].some(o=>o.value===javier.id));
+ pick(form.elements.reemplazo,ernesto.id);
+ assert.match(form.querySelector('textarea').value,/Ernesto Gonzalez.*Sophia.*Limpieza/);
+ assert.equal(pending.length,0);
+ form.dispatchEvent(new w.Event('submit',{cancelable:true}));
+ assert.equal(pending.length,1);
+ const rpc=spawnSync('python',[project+'/tests/rpc_runner.py'],{encoding:'utf8',input:JSON.stringify({state:data.snapshot,revision:0,command:pending[0],today:data.today,simulationDate:data.today}),env:{...process.env,PYTHONPATH:project}});
+ assert.equal(rpc.status,0,rpc.stderr);
+ const response=JSON.parse(rpc.stdout);
+ assert.equal(response.reply.ok,true,response.reply.message);
+ data={...data,snapshot:response.state,revision:response.revision,reply:response.reply};mount();
+ assert.equal(data.snapshot.assignments.find(a=>a.personId===ernesto.id&&a.eventId===shift.eventId).payCents,shift.payCents);
+ assert.ok(!data.snapshot.assignments.some(a=>a.personId===javier.id&&a.eventId===shift.eventId));
+ assert.match(form.querySelector('textarea').value,/Te asignamos este turno/);
  w.close();
 }
-overnightCalendar();
+rosterCalendarAndReplacement();

@@ -191,6 +191,11 @@ def validate(raw, now=None):
             raise ValueError('La asistencia sólo se confirma al terminar el evento.')
         out['assignments'].append({'id':aid,'personId':pid,'eventId':eid,'payCents':integer(a.get('payCents'),0),'role':role})
         if not attended: out['assignments'][-1]['attended']=False
+        replaced=a.get('replacedPersonIds',[])
+        if not isinstance(replaced,list) or len(replaced)>1200:
+            raise ValueError('Historial de reemplazos inválido.')
+        if replaced:
+            out['assignments'][-1]['replacedPersonIds']=list(dict.fromkeys(identifier(p) for p in replaced if p!=pid))
     for pid in people:
         shifts=sorted([events[a['eventId']] for a in out['assignments'] if a['personId']==pid],key=lambda e:e['startDate']+'T'+e['startTime'])
         for first,second in zip(shifts,shifts[1:]):
@@ -208,6 +213,37 @@ def validate(raw, now=None):
         out['preparedEnvelopes']=[{'personId':identifier(item['personId']),'week':iso(item['week']),
             'signature':text(item['signature'],3000)} for item in prepared]
     return out
+
+def replace_staff(snapshot,event_id,assignment_id,person_id):
+    data=validate(snapshot)
+    event_id,assignment_id,person_id=map(identifier,(event_id,assignment_id,person_id))
+    events={e['id']:e for e in data['events']}
+    event=events.get(event_id)
+    if not event or event['completed'] or event['endDate']<str(today()):
+        raise ValueError('Selecciona un evento de hoy o posterior que todavía esté abierto.')
+    previous=next((a for a in data['assignments'] if a['id']==assignment_id and a['eventId']==event_id),None)
+    if not previous: raise ValueError('Ese turno ya cambió. Selecciona a quien está asignado ahora.')
+    if any(p['assignmentId']==assignment_id for p in data['staffPayments']):
+        raise ValueError('Este turno ya tiene un pago registrado y no se puede reasignar.')
+    person=next((p for p in data['personnel'] if p['id']==person_id),None)
+    if not person or not person['active'] or person_id==previous['personId']:
+        raise ValueError('Selecciona a otra persona activa.')
+    if previous['role'] not in person['roles']:
+        raise ValueError('La persona elegida no puede cubrir este puesto.')
+    def intervals(event):
+        call=reporting_time(event)
+        return call['date']+'T'+call['time'],event['endDate']+'T'+event['endTime']
+    start,end=intervals(event)
+    for assignment in data['assignments']:
+        if assignment['personId']!=person_id: continue
+        other=events[assignment['eventId']]
+        other_start,other_end=intervals(other)
+        if other['startDate']==event['startDate'] or (start<other_end and other_start<end):
+            raise ValueError('La persona elegida ya tiene un turno ese día o se cruza con su horario de citación.')
+    replaced=[p for p in previous.get('replacedPersonIds',[]) if p!=person_id]
+    previous.update(id=uid(),personId=person_id,replacedPersonIds=[*replaced,previous['personId']])
+    return validate(data)
+
 
 def assign_auto(snapshot,event_id,role,count,pay):
     data=deepcopy(snapshot);count=integer(count,1,1000);pay=integer(pay)

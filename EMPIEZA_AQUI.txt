@@ -36,6 +36,6 @@ README.md explica los recorridos de prueba y el almacenamiento.
 PRUEBA CON LA HOJA DE DICIEMBRE
 Activa arriba Probar sobres con los eventos de diciembre.
 Pulsa Preparar sobres de esta semana y abre Anakai para ver a Javier.
-Avanza el día simulado y confirma los eventos con su asistencia para
+Avanza el día simulado y marca los eventos como realizados para
 probar la entrega de los sobres. Desactiva la prueba para volver a
 tus datos anteriores. El ejemplo anterior sigue en el selector.

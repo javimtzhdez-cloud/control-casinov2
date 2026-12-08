@@ -30,7 +30,7 @@ Si ves un error de archivo faltante, comprueba que todos los archivos anteriores
 
 Activa **Probar sobres con los eventos de diciembre**. El ejemplo principal abre en Sobres al cierre simulado del 8 de diciembre, antes de los eventos. Incluye los 11 eventos de la hoja y cinco de prueba la semana siguiente en Sophia, Esmeralda y Anakai. Los cuatro turnos de Javier se tomaron de la hoja. Su aviso de la próxima semana, el resto del reparto y los refuerzos son de prueba.
 
-Pulsa **Preparar sobres de esta semana** y revisa Anakai. El sobre previsto de Javier es de $1,100 y se entrega el 12 de diciembre a las 9:00 p. m. Usa **Día simulado** para avanzar y, en la ficha de cada evento terminado, confirma el evento y su asistencia. El filtro **Sólo listos para entregar** muestra los sobres que puedes marcar como entregados. **Reiniciar ejemplo de sobres** devuelve la demostración al principio.
+Pulsa **Preparar sobres de esta semana** y revisa Anakai. El sobre previsto de Javier es de $1,100 y se entrega el 12 de diciembre a las 9:00 p. m. Usa **Día simulado** para avanzar y, en la ficha de cada evento terminado, marca el evento como realizado. El filtro **Sólo listos para entregar** muestra los sobres que puedes marcar como entregados. **Reiniciar ejemplo de sobres** devuelve la demostración al principio.
 
 ### Ejemplo anterior del sábado 5 de diciembre
 
@@ -124,7 +124,7 @@ En los guardados debe aparecer **Guardado** en la cabecera. Si aparece un confli
 - Si falta personal para algún puesto obligatorio o ni atendiendo tres mesas por mesero se cubre el servicio, se rechaza el acomodo semanal completo sin guardar cambios parciales. Agrega personal o corrige cantidades antes de repetir.
 - Puedes corregir cantidades y paga de la próxima semana. Los turnos con anticipos no se eliminan ni pueden quedar con paga inferior a lo entregado. No se cambian los turnos de semanas anteriores.
 - **Preparar sobres** calcula los importes previstos y el casino, día y hora de entrega de cada persona. La entrega corresponde al final de su último turno de la semana. Si termina de madrugada, aparece la fecha efectiva de salida.
-- Al terminar un evento, confirma la asistencia desde su ficha. Cuando todos los turnos correspondientes se hayan confirmado, el sobre queda listo. **Marcar entregado** registra el efectivo de los turnos pendientes. Si cambia el reparto o hay faltas, revisa el sobre impreso antes de pagar.
+- Al terminar, marca el evento como realizado desde su ficha. Se cuentan automáticamente los turnos asignados. Si alguien cancela, abre **Personal → Cambiar personal de un evento** o usa **Cambiar personal** en la ficha. Elige el evento, la persona que falta y un reemplazo libre que pueda cubrir su puesto. Puedes copiar el aviso o abrir WhatsApp para elegir el contacto. Cuando todos los turnos correspondientes se hayan confirmado, el sobre queda listo. **Marcar entregado** registra el efectivo de los turnos pendientes. Si cambia el reparto o hay faltas, revisa el sobre impreso antes de pagar.
 - Puedes descargar las etiquetas en PDF. Cada sobre indica sólo el primer turno de la semana siguiente como aviso. Si alguien sólo trabaja la siguiente semana, aparece en **Sólo avisar**.
 - Al cambiar de semana, Sobres mantiene visibles los importes pendientes de la semana anterior, incluso si el último evento del domingo acaba el lunes.
 
@@ -240,4 +240,4 @@ El botón completa también el equipo de los eventos pendientes desde hoy hasta 
 
 La sección **Sólo avisar** está visible en Sobres y se conserva también en Personal. Incluye a quienes tienen asignaciones de la siguiente semana y ningún turno que incluir en un sobre de esta semana. Muestra nombre, evento, casino, rol y citación. No suma pagos futuros ni envía mensajes automáticamente.
 
-El resultado o cualquier error de preparación aparece junto al botón. Si falta un puesto obligatorio (por ejemplo, Poli) se indica el evento y el puesto; la preparación se cancela sin guardar asignaciones parciales. Los montos previstos se pueden preparar antes de trabajar. Confirma el evento y su asistencia para habilitar la entrega.
+El resultado o cualquier error de preparación aparece junto al botón. Si falta un puesto obligatorio (por ejemplo, Poli) se indica el evento y el puesto; la preparación se cancela sin guardar asignaciones parciales. Los montos previstos se pueden preparar antes de trabajar. Marca el evento como realizado para habilitar la entrega.
