@@ -117,10 +117,7 @@ if command and command.get('id')!=st.session_state.get('last_request'):
             if base!=current_rev: raise Conflict('Los datos cambiaron en otra sesión. Actualiza antes de volver a editar.')
             event=next((e for e in current['events'] if e['id']==command.get('eventId')),None)
             if event is None: raise ValueError('El evento ya no está disponible.')
-            draft=command.get('event')
-            if not isinstance(draft,dict): raise ValueError('Ficha de evento inválida.')
-            for field in ('name','type','startDate','startTime','endDate','endTime','details'):
-                event[field]=draft[field]
+            rules.apply_event_edit(event,command.get('event'))
             snapshot,revision=store.save(current,base,request_id,actor)
             reply.update(ok=True,message='Cambios guardados.')
         elif kind=='auto_assign':

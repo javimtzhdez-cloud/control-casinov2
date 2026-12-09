@@ -174,7 +174,10 @@ def validate(raw, now=None):
         if not isinstance(details,dict): raise ValueError('Ficha inválida.')
         d={}
         for k,v in details.items():
-            if k in ['combinar','extraGuarnicion']:
+            if k=='staffingMode':
+                if v not in ('automatic','custom','none'): raise ValueError('Modo de equipo inválido.')
+                if v!='automatic': d[k]=v
+            elif k in ['combinar','extraGuarnicion']:
                 if not isinstance(v,bool): raise ValueError('Opción inválida: '+k)
                 d[k]=v
             elif k in FIELDS:
@@ -222,6 +225,8 @@ def validate(raw, now=None):
     for a in raw['assignments']:
         aid=take_id(a);pid=identifier(a.get('personId'));eid=identifier(a.get('eventId'))
         if pid not in people or eid not in events: raise ValueError('Asignación con personal o evento inexistente.')
+        if events[eid]['details'].get('staffingMode')=='none':
+            raise ValueError('El evento ya tiene turnos asignados. Revisa esos turnos antes de marcarlo sin personal.')
         key=(pid,events[eid]['startDate'])
         if key in assigned: raise ValueError('Una persona no puede trabajar en dos eventos el mismo día.')
         assigned.add(key)
@@ -263,6 +268,15 @@ def validate(raw, now=None):
         out['preparedEnvelopes']=[{'personId':identifier(item['personId']),'week':iso(item['week']),
             'signature':text(item['signature'],3000)} for item in prepared]
     return out
+
+
+def apply_event_edit(event, draft):
+    if not isinstance(draft,dict) or not isinstance(draft.get('details'),dict):
+        raise ValueError('Ficha de evento inválida.')
+    if draft['details'].get('staffingMode','automatic')!=event['details'].get('staffingMode','automatic'):
+        event['staffing']=[]
+    for field in ('name','type','startDate','startTime','endDate','endTime','details'):
+        event[field]=draft[field]
 
 
 def prepare_directory_import(snapshot, raw_import):
@@ -362,6 +376,7 @@ def assign_auto(snapshot,event_id,role,count,pay):
     event=next((e for e in data['events'] if str(e['id'])==str(event_id)),None)
     if not event or event.get('completed'): raise ValueError('Selecciona un evento programado.')
     if role not in ROLES: raise ValueError('Rol inválido.')
+    if event['details'].get('staffingMode')=='none': raise ValueError('Este evento está marcado sin personal.')
     event_map={str(e['id']):e for e in data['events']}
     busy={str(a['personId']) for a in data['assignments'] if event_map[str(a['eventId'])]['startDate']==event['startDate']}
     def rank(person):
@@ -420,24 +435,30 @@ def prepare_envelopes(snapshot,reference=None):
     """Exige puestos mínimos y reparte meseros sin exceder tres mesas por persona."""
     original=validate(snapshot);_,start,end=week_window(reference)
     reference=date.fromisoformat(reference) if isinstance(reference,str) else reference or today()
-    targets=[e for e in original['events'] if str(reference)<=e['startDate']<str(end) and not e['completed']]
+    targets=[e for e in original['events'] if str(reference)<=e['startDate']<str(end) and not e['completed'] and e['details'].get('staffingMode')!='none']
     people={str(p['id']):p for p in original['personnel']}
     rates=staff_pay_rates(original)
     requirements={};plans={}
-    shared=events_sharing_kitchen(original['events'])
+    shared=events_sharing_kitchen([event for event in original['events'] if event['details'].get('staffingMode')!='none'])
+    custom_ids={event['id'] for event in targets if event['details'].get('staffingMode')=='custom'}
     for event in targets:
-        if not event.get('details',{}).get('personas'):
+        custom=event['id'] in custom_ids
+        if not custom and not event['details'].get('personas'):
             raise ValueError(f"{event['name']}: captura el número de personas antes de preparar los sobres. No se guardó ningún cambio semanal.")
-        req=staffing_requirements(event['details']['personas'],event['id'] in shared,casino_id=event['casinoId'])
-        requirements[event['id']]=req
         old={n['role']:n for n in event.get('staffing',[])}
+        if custom:
+            req={role:old.get(role,{}).get('count',0) for role in ROLES if role not in OPTIONAL_STAFF}
+        else:
+            req=staffing_requirements(event['details']['personas'],event['id'] in shared,casino_id=event['casinoId'])
+        requirements[event['id']]=req
         shifts=[a for a in original['assignments'] if str(a['eventId'])==str(event['id'])]
         plan=[]
         for role in ROLES:
             need=old.get(role,{})
             existing=sum(a.get('role',people[str(a['personId'])]['role'])==role for a in shifts)
             default_count=max(existing,OPTIONAL_STAFF.get(role,0))
-            if role=='Mesero': count=req['preferredWaiters']
+            if custom: count=max(need.get('count',0),existing)
+            elif role=='Mesero': count=req['preferredWaiters']
             elif role in {'Garrotero','Cocina'}: count=max(req[role],existing)
             elif role=='DJ' and not req['DJ']: count=existing
             else: count=max(req.get(role,0),need.get('count',default_count))
@@ -453,7 +474,7 @@ def prepare_envelopes(snapshot,reference=None):
         for event in data['events']:
             if event['id'] not in plans: continue
             event['staffing']=deepcopy(plans[event['id']])
-            if event['startDate'] in reduced:
+            if event['startDate'] in reduced and event['id'] not in custom_ids:
                 existing=sum(str(a['eventId'])==str(event['id']) and a.get('role',people[str(a['personId'])]['role'])=='Mesero' for a in original['assignments'])
                 req=requirements[event['id']]
                 count=req['minimumWaiters'] if event['startDate'] in trimmed else max(req['minimumWaiters'],min(existing,req['preferredWaiters']))
@@ -467,7 +488,7 @@ def prepare_envelopes(snapshot,reference=None):
         except ValueError as error:
             cause=error
             while cause.__cause__ is not None: cause=cause.__cause__
-            if not isinstance(cause,InsufficientStaff) or cause.role!='Mesero': raise
+            if not isinstance(cause,InsufficientStaff) or cause.role!='Mesero' or cause.event_id in custom_ids: raise
             event=next(e for e in targets if str(e['id'])==cause.event_id)
             day=event['startDate']
             if day not in reduced: reduced.add(day)
@@ -476,7 +497,7 @@ def prepare_envelopes(snapshot,reference=None):
     else: raise ValueError('No se pudo completar el equipo sin exceder tres mesas por mesero.')
     # Si hay algún mesero libre tras cubrir los mínimos de todos los eventos,
     # se agrega de forma gradual para acercarse al reparto de dos mesas.
-    candidates=sorted([e for e in targets if e['startDate'] in reduced],key=lambda e:(e['startDate'],e['startTime'],e['casinoId']))
+    candidates=sorted([e for e in targets if e['startDate'] in reduced and e['id'] not in custom_ids],key=lambda e:(e['startDate'],e['startTime'],e['casinoId']))
     changed=True
     while changed:
         changed=False

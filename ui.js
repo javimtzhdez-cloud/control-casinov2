@@ -372,6 +372,10 @@ const root=parentElement.querySelector('#calderon-design');
         inputField('Total acordado del evento · automático','totalCalculado','number',(event.totalCents/100).toFixed(2),'readonly id="oc-config-total"')+
         inputField('Hora de inicio','inicio','time',event.startTime,'max="'+(27-duration)+':00" required')+
         inputField('Hora de fin · automática','fin','time',event.endTime,'readonly')+
+        '<label>Equipo del evento<select name="staffingMode"'+(event.completed?' disabled':'')+'>'+
+          [['automatic','Automático'],['custom','Personalizado'],['none','Sin personal']].map(([value,label])=>
+            '<option value="'+value+'"'+((d.staffingMode||'automatic')===value?' selected':'')+'>'+label+'</option>').join('')+
+        '</select></label>'+
       '</div><p class="oc-config-help" id="oc-live-price" role="status"></p><p class="oc-config-help" id="oc-config-schedule" aria-live="polite"></p></div>'+
       '<div data-config-pane="menu" hidden><div class="oc-config-grid">'+
         selectField('Carne','carne',menuOptions.carne,d.carne)+selectField('Greiby / salsa','salsa',menuOptions.salsa,d.salsa)+
@@ -487,6 +491,7 @@ const root=parentElement.querySelector('#calderon-design');
       }
       try{
         const draft=pricingData();
+        if(get('staffingMode').disabled&&event.details.staffingMode)draft.staffingMode=event.details.staffingMode;
         const name=String(draft.titulo||'').trim(),type=String(draft.tipoEvento||'').trim();
         if(!name)throw new Error('Escribe el título del evento.');
         const count=Number(draft.personas);
@@ -636,7 +641,7 @@ const root=parentElement.querySelector('#calderon-design');
     const done=root.querySelector('#oc-mark-completed');if(!done||!currentEvent)return;
     done.disabled=currentEvent.completed||(currentEvent.endDate+'T'+currentEvent.endTime)>(bridge.data.now||bridge.today+'T00:00');
     done.textContent=currentEvent.completed?'Evento realizado':'Confirmar evento realizado';
-    root.querySelector('#oc-change-event-staff').hidden=currentEvent.completed;
+    root.querySelector('#oc-change-event-staff').hidden=currentEvent.completed||currentEvent.details?.staffingMode==='none';
   }
   function mountStaff(){
     const pane=root.querySelector('[data-config-pane=datos]');
@@ -645,6 +650,12 @@ const root=parentElement.querySelector('#calderon-design');
     const staffingInfo=document.createElement('p');staffingInfo.id='oc-required-staff';staffingInfo.className='oc-config-help';const guestsField=root.querySelector('#oc-contract').elements.personas;
     function updateStaffingInfo(){
       const form=root.querySelector('#oc-contract');
+      const mode=form.elements.staffingMode.value;
+      if(mode!=='automatic'){
+        staffingInfo.textContent=mode==='none'?'Este evento se conserva en la agenda sin generar turnos ni sobres.':
+          'Abre Personal → Equipo necesario para indicar las cantidades de este evento.';
+        return;
+      }
       const day=form.elements.fecha.value,time=form.elements.inicio.value,end=form.elements.fin.value;
       const preview=day&&time&&end?{...currentEvent,startDate:day,startTime:time,
         endDate:end<time?nextDay(day):day,endTime:end}:currentEvent;
@@ -656,7 +667,7 @@ const root=parentElement.querySelector('#calderon-design');
         'Captura el número de personas para calcular meseros y garroteros. Para este horario se requieren '+kitchen+'.';
     }
     const timingForm=root.querySelector('#oc-contract');
-    ['personas','fecha','inicio'].forEach(name=>['input','change'].forEach(type=>timingForm.elements[name].addEventListener(type,updateStaffingInfo)));
+    ['personas','fecha','inicio','staffingMode'].forEach(name=>['input','change'].forEach(type=>timingForm.elements[name].addEventListener(type,updateStaffingInfo)));
     updateStaffingInfo();pane.append(staffingInfo);
     pane.append(box);box.querySelector('#oc-download-contract').addEventListener('click',()=>{if(eventAutosave.permitAction())command('contract',{eventId:currentEvent.id});});
     box.querySelector('#oc-change-event-staff').addEventListener('click',()=>{
@@ -798,7 +809,7 @@ const root=parentElement.querySelector('#calderon-design');
     const start=e=>e.startDate+'T'+e.startTime,end=e=>e.endDate+'T'+e.endTime;
     const earlier=start(event),later=end(event);
     const overlap=states.flatMap(state=>state.events).filter(other=>
-      other.id!==event.id&&start(other)<later&&earlier<end(other));
+      other.id!==event.id&&other.details?.staffingMode!=='none'&&start(other)<later&&earlier<end(other));
     const starts=[earlier,...overlap.map(start).filter(time=>time>earlier)];
     const shared=starts.some(time=>overlap.filter(e=>start(e)<=time&&time<end(e)).length>=2);
     return {tables,Mesero:people?Math.max(1,Math.floor(people/20),Math.ceil(tables/3)):0,
@@ -811,9 +822,20 @@ const root=parentElement.querySelector('#calderon-design');
     if(!upcoming.length){host.textContent='No hay eventos pendientes de esta semana ni de la siguiente por asignar.';return;}
     const help=document.createElement('p');help.className='oc-config-help';help.textContent='Obligatorios: Cocina, Barra, Meseros, Garrotero y Maestro de ceremonias. DJ se requiere en Esmeralda y Sophia. Cocina lleva dos por evento o uno cuando coinciden tres o más. Se pide un garrotero por cada 100 invitados o fracción. Puerta y Vigilancia son opcionales. Si sólo se puede cubrir uno de los dos, se asigna el disponible. Baños también es opcional. Guarda las necesidades y pulsa Preparar sobres para organizar esta semana y la siguiente. Si falta un puesto obligatorio, no se guarda un reparto parcial.';host.append(help);
     upcoming.forEach(event=>{
-      const details=document.createElement('details');const title=document.createElement('summary');title.textContent=(event.startDate<week.next?'Esta semana · ':'Próxima semana · ')+event.name+' · '+states[event.casinoId-1].name+' · '+dateLabel(event.startDate)+(event.details?.personas?' · '+requiredStaff(event).tables+' mesas':' · Falta número de personas');details.append(title);const assigned=assignments.filter(a=>String(a.eventId)===String(event.id)&&a.role==='Mesero').length;const note=document.createElement('p');note.className='oc-config-help';note.textContent='Meseros asignados: '+assigned+' · Objetivo normal: '+requiredStaff(event).Mesero+'. La preparación exige cubrir todos los eventos sin exceder 3 mesas por mesero.';details.append(note);
+      const details=document.createElement('details');const title=document.createElement('summary');
+      const mode=event.details?.staffingMode||'automatic',custom=mode==='custom';
+      const schedule=(event.startDate<week.next?'Esta semana · ':'Próxima semana · ')+event.name+' · '+states[event.casinoId-1].name+' · '+dateLabel(event.startDate);
+      title.textContent=schedule+(mode==='none'?' · Sin personal':custom?' · Equipo personalizado':
+        event.details?.personas?' · '+requiredStaff(event).tables+' mesas':' · Falta número de personas');
+      details.append(title);
+      if(mode==='none'){host.append(details);return;}
+      const assigned=assignments.filter(a=>String(a.eventId)===String(event.id)&&a.role==='Mesero').length;
+      const note=document.createElement('p');note.className='oc-config-help';
+      note.textContent=custom?'Escribe 0 en los puestos que no se necesiten. Los turnos ya asignados se conservan.':
+        'Meseros asignados: '+assigned+' · Objetivo normal: '+requiredStaff(event).Mesero+'. La preparación exige cubrir todos los eventos sin exceder 3 mesas por mesero.';
+      details.append(note);
       const optionalVacancies=['Baños','Puerta','Poli'].flatMap(role=>{
-        const desired=event.staffing?.find(need=>need.role===role)?.count??1;
+        const desired=event.staffing?.find(need=>need.role===role)?.count??(custom?0:1);
         const assigned=assignments.filter(a=>String(a.eventId)===String(event.id)&&a.role===role).length;
         return assigned<desired?[roleLabel(role)]:[];
       });
@@ -822,7 +844,7 @@ const root=parentElement.querySelector('#calderon-design');
         optional.textContent='Puestos opcionales sin cubrir: '+optionalVacancies.join(', ')+'.';details.append(optional);
       }
       const form=document.createElement('form');form.className='oc-booking';
-      form.innerHTML=personnelRoles.map((role,i)=>{const required=requiredStaff(event);const need=event.staffing?.find(n=>n.role===role);const suggested=['Baños','Puerta','Poli'].includes(role)?1:0;const automatic=['Mesero','Garrotero','Cocina'].includes(role)||(role==='DJ'&&!required.DJ);const existing=assignments.filter(a=>String(a.eventId)===String(event.id)&&(a.role||personnel.find(p=>String(p.id)===String(a.personId))?.role)===role);return '<div class="oc-plan-row"><strong>'+safe(roleLabel(role))+'</strong><label>Personas<input type="number" min="'+(required[role]||0)+'" max="1000" name="count'+i+'" value="'+(automatic?Math.max(required[role],role==='Mesero'?0:existing.length):Math.max(required[role]||0,need?.count??Math.max(existing.length,suggested)))+'" '+(automatic?'readonly':'')+' required></label><label>Pago por turno (MXN)<input type="number" min="0" step="0.01" name="pay'+i+'" value="'+((personnelRates[role]??need?.payCents??existing[0]?.payCents??50000)/100).toFixed(2)+'" '+(personnelRates[role]!==undefined?'readonly':'')+' required></label></div>';}).join('')+'<button class="oc-primary oc-small-primary" type="submit">Guardar necesidades de este evento</button><p role="alert"></p>';
+      form.innerHTML=personnelRoles.map((role,i)=>{const required=custom?{}:requiredStaff(event);const need=event.staffing?.find(n=>n.role===role);const suggested=!custom&&['Baños','Puerta','Poli'].includes(role)?1:0;const automatic=!custom&&(['Mesero','Garrotero','Cocina'].includes(role)||(role==='DJ'&&!required.DJ));const existing=assignments.filter(a=>String(a.eventId)===String(event.id)&&(a.role||personnel.find(p=>String(p.id)===String(a.personId))?.role)===role);return '<div class="oc-plan-row"><strong>'+safe(roleLabel(role))+'</strong><label>Personas<input type="number" min="'+(required[role]||0)+'" max="1000" name="count'+i+'" value="'+(automatic?Math.max(required[role],role==='Mesero'?0:existing.length):Math.max(required[role]||0,need?.count??Math.max(existing.length,suggested)))+'" '+(automatic?'readonly':'')+' required></label><label>Pago por turno (MXN)<input type="number" min="0" step="0.01" name="pay'+i+'" value="'+((personnelRates[role]??need?.payCents??existing[0]?.payCents??50000)/100).toFixed(2)+'" '+(personnelRates[role]!==undefined?'readonly':'')+' required></label></div>';}).join('')+'<button class="oc-primary oc-small-primary" type="submit">Guardar necesidades de este evento</button><p role="alert"></p>';
       form.addEventListener('submit',e=>{e.preventDefault();try{const plan=personnelRoles.map((role,i)=>{const count=Number(form.elements['count'+i].value);if(!Number.isInteger(count)||count<0||count>1000)throw new Error('Cantidad inválida.');return {role,count,payCents:toCents(form.elements['pay'+i].value)};});event.staffing=plan;commit('Guardar necesidades de personal');}catch(err){form.querySelector('p').textContent=err.message;}});
       details.append(form);host.append(details);
     });

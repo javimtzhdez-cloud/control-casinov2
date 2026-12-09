@@ -1,7 +1,7 @@
 """Adaptador de pruebas: ejecuta las mismas reglas Python que recibe la interfaz."""
 import json
 import sys
-from backend import validate,assign_auto,envelopes,prepare_week,prepare_envelopes,remember_prepared_envelopes,deliver_envelope,replace_staff
+from backend import apply_event_edit,validate,assign_auto,envelopes,prepare_week,prepare_envelopes,remember_prepared_envelopes,deliver_envelope,replace_staff
 from printing import envelope_pdf,contract_pdf
 import base64
 req=json.load(sys.stdin);
@@ -18,7 +18,7 @@ with simulation_clock(req.get('simulationDate')):
         elif cmd['type']=='save_event':
             candidate=json.loads(json.dumps(state))
             event=next(e for e in candidate['events'] if e['id']==cmd['eventId'])
-            event.update(cmd['event'])
+            apply_event_edit(event,cmd['event'])
             state=validate(candidate);rev+=1
         elif cmd['type']=='auto_assign':state=assign_auto(state,cmd['eventId'],cmd['role'],cmd['count'],cmd['payCents']);rev+=1
         elif cmd['type']=='prepare_envelopes':state=remember_prepared_envelopes(prepare_envelopes(state));rev+=1

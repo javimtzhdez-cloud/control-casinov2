@@ -809,3 +809,47 @@ def test_security_uses_both_roles_when_a_flexible_worker_can_fill_the_gap():
     assert {shift['role']:shift['personId'] for shift in prepared['assignments'] if shift['role'] in {'Puerta','Poli'}}=={
         'Puerta':'flexible','Poli':'vigilante',
     }
+
+
+def test_envelopes_skip_an_event_without_venue_staff_but_prepare_the_other_events():
+    state=staff_scenario(20,1)
+    exempt=event_on('2026-11-27',casino=2,name='Evento con equipo externo')
+    exempt['details']['staffingMode']='none'
+    state['events'].append(exempt)
+    prepared=prepare_envelopes(state,'2026-11-17')
+    assert {shift['eventId'] for shift in prepared['assignments']}=={state['events'][0]['id']}
+    assert next(event for event in prepared['events'] if event['id']==exempt['id'])['details']['staffingMode']=='none'
+    with pytest.raises(ValueError,match='marcado sin personal'):
+        assign_auto(prepared,exempt['id'],'DJ',1,50000)
+
+
+def test_custom_staffing_assigns_only_the_requested_roles_without_automatic_minimums():
+    state=staff_scenario(200,0)
+    event=state['events'][0]
+    event['details']['staffingMode']='custom'
+    next(need for need in event['staffing'] if need['role']=='Barra')['count']=1
+    prepared=prepare_envelopes(state,'2026-11-23')
+    assert [shift['role'] for shift in prepared['assignments']]==['Barra']
+    assert prepare_envelopes(prepared,'2026-11-23')==prepared
+
+
+def test_cannot_disable_staffing_when_the_event_already_has_a_shift():
+    state=staff_scenario(20,1)
+    event_id=state['events'][0]['id']
+    state=assign_auto(state,event_id,'Mesero',1,32000)
+    state['events'][0]['details']['staffingMode']='none'
+    with pytest.raises(ValueError,match='ya tiene turnos asignados'):
+        validate(state)
+
+
+def test_switching_event_staffing_mode_resets_the_plan_but_keeps_existing_turns():
+    from backend import apply_event_edit
+    state=staff_scenario(20,1)
+    event_id=state['events'][0]['id']
+    state=assign_auto(state,event_id,'Mesero',1,32000)
+    event=state['events'][0]
+    draft={**event,'details':{**event['details'],'staffingMode':'custom'}}
+    apply_event_edit(event,draft)
+    validated=validate(state)
+    assert validated['events'][0]['staffing']==[]
+    assert validated['assignments']==state['assignments']
