@@ -123,5 +123,12 @@ def test_individual_accounts_and_admin_backups(monkeypatch):
         assert bool(at.get('file_uploader'))==(username=='admin')
         assert bool(at.get('download_button'))==(username=='admin')
         assert bool(at.get('progress'))==(username=='admin')
+        assert bool(at.number_input)==(username=='admin')
+        if username=='admin':
+            next(field for field in at.number_input if field.label=='Mesero').set_value(420.50)
+            next(button for button in at.button if button.label=='Guardar pagas').click().run()
+            assert not at.exception and any(message.value=='Pagas guardadas.' for message in at.success)
+            assert next(field for field in at.number_input if field.label=='Mesero').value==420.50
+
         next(button for button in at.button if button.label=='Cerrar sesión').click().run()
         assert not at.get('bidi_component')

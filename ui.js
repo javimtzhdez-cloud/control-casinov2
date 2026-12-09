@@ -584,7 +584,6 @@ const root=parentElement.querySelector('#calderon-design');
 
   const personnel=[];
   const personnelRoles=['Mesero','Maestro de ceremonias','DJ','Cocina','Baños','Poli','Puerta','Barra','Garrotero'];
-  const personnelRates=data.rates||{};
   const roleLabels=data.roleLabels||{'Baños':'Limpieza / Baños (L)','Barra':'Barra (B)','Puerta':'Puerta (P)','Poli':'Vigilante / Poli (V)','DJ':'Sonido / DJ (S)'};
   function roleLabel(role){return roleLabels[role]||role;}
   function staffCall(event){const [y,m,d]=event.startDate.split('-').map(Number);const [h,mi]=event.startTime.split(':').map(Number);const call=new Date(Date.UTC(y,m-1,d,h,mi-90));return {date:call.toISOString().slice(0,10),time:call.toISOString().slice(11,16)};}
@@ -783,6 +782,7 @@ const root=parentElement.querySelector('#calderon-design');
   }
   function requiredStaff(event){const people=Number(event.details?.personas)||0;const tables=Math.ceil(people/10);return {tables,Mesero:people?Math.max(1,Math.floor(people/20),Math.ceil(tables/3)):0,'Baños':0,'Barra':2,'Maestro de ceremonias':1,'Poli':0,'Puerta':0,'Cocina':1,'DJ':1,'Garrotero':1};}
   function renderWeeklyPlans(){
+    const personnelRates=bridge.data.rates||{};
     const host=root.querySelector('#oc-weekly-plans');host.replaceChildren();const week=weekDates();
     const upcoming=states.flatMap(s=>s.events).filter(e=>e.startDate>=bridge.today&&e.startDate<week.end&&!e.completed).sort((a,b)=>(a.startDate+a.startTime).localeCompare(b.startDate+b.startTime));
     if(!upcoming.length){host.textContent='No hay eventos pendientes de esta semana ni de la siguiente por asignar.';return;}

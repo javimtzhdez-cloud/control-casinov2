@@ -643,3 +643,29 @@ def test_closed_events_export_keeps_only_old_settled_events_and_linked_records()
         assert [payment['amount'] for payment in exported['staffPayments']]==[32000]
         assert validate(exported)==exported and snapshot==before
         assert 0<state_character_count(exported)<state_character_count(snapshot)<STATE_CHARACTER_LIMIT
+
+
+def test_configured_role_rates_apply_only_to_new_shifts_and_survive_a_replacement():
+    from backend import replace_staff, staff_pay_rates, update_staff_pay_rates, payment_envelopes
+
+    future=staff_scenario(20,1)
+    with simulation_clock('2026-11-17'):
+        existing=prepare_envelopes(future)
+        first_event=existing['events'][0]['id']
+        old=next(a for a in existing['assignments'] if a['eventId']==first_event and a['role']=='Mesero')
+        second=event_on('2026-11-28',name='Evento ficticio sin asignar')
+        second['details']['personas']='20'
+        existing['events'].append(second)
+        updated=update_staff_pay_rates(existing,{'Mesero':40550})
+        repeated=prepare_envelopes(updated)
+        assert staff_pay_rates(repeated)['Mesero']==40550
+        assert next(a for a in repeated['assignments'] if a['id']==old['id'])['payCents']==32000
+        assert next(a for a in repeated['assignments'] if a['eventId']==second['id'] and a['role']=='Mesero')['payCents']==40550
+        assert prepare_envelopes(repeated)==repeated
+        with pytest.raises(ValueError):update_staff_pay_rates(repeated,{'Mesero':-1})
+    with simulation_clock('2026-12-08'):
+        data=update_staff_pay_rates(replacement_case_data(),{'Baños':45000})
+        first=next(a for a in data['assignments'] if a['personId']=='titular')
+        changed=replace_staff(data,first['eventId'],first['id'],'suplente')
+        row=next(r for r in payment_envelopes(changed) if r['person']['id']=='suplente')
+        assert row['amount']==25000

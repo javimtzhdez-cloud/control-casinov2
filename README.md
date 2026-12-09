@@ -104,6 +104,8 @@ En los guardados debe aparecer **Guardado** en la cabecera. Si aparece un confli
 
 ### Tarifas por persona y evento
 
+En **Pagas por puesto**, el administrador puede guardar una tarifa en pesos mexicanos por turno para cada puesto. Se aplica al crear nuevas asignaciones. Los turnos ya asignados, los sobres preparados y los reemplazos conservan la paga guardada en cada turno.
+
 | Rol | Pago MXN |
 | --- | ---: |
 | Mesero | $320 |

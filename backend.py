@@ -90,6 +90,19 @@ PAY_RATES={'Mesero':32000,'Garrotero':27000,'Baños':25000,'Cocina':30000,'DJ':5
 FIXED_STAFF={'Barra':2,'Maestro de ceremonias':1,'Cocina':1,'DJ':1,'Garrotero':1}
 OPTIONAL_STAFF={'Baños':1,'Puerta':1,'Poli':1}
 
+
+def staff_pay_rates(data):
+    return {**PAY_RATES,**data.get('payRates',{})}
+
+
+def update_staff_pay_rates(data, rates):
+    if not isinstance(rates,dict) or set(rates)-PAY_RATES.keys():
+        raise ValueError('Selecciona un puesto válido para la tarifa.')
+    changed=deepcopy(data)
+    changed['payRates']={**staff_pay_rates(data),**{role:integer(amount,0) for role,amount in rates.items()}}
+    return validate(changed)
+
+
 def staffing_requirements(personas):
     guests=integer(personas,1,10000)
     tables=(guests+9)//10
@@ -215,6 +228,12 @@ def validate(raw, now=None):
         paid[aid]=paid.get(aid,0)+amount
         if paid[aid]>assignments[aid]['payCents']: raise ValueError('El pago al trabajador supera el importe de su turno.')
         out['staffPayments'].append({'id':sid,'assignmentId':aid,'date':pay_day,'amount':amount,'method':p['method']})
+    if 'payRates' in raw:
+        rates=raw['payRates']
+        if not isinstance(rates,dict) or set(rates)-PAY_RATES.keys():
+            raise ValueError('Tarifas por puesto inválidas.')
+        overrides={role:integer(amount,0) for role,amount in rates.items() if amount!=PAY_RATES[role]}
+        if overrides: out['payRates']=overrides
     if 'preparedEnvelopes' in raw:
         prepared=raw['preparedEnvelopes']
         if not isinstance(prepared,list) or len(prepared)>4000: raise ValueError('Preparación de sobres inválida.')
@@ -280,7 +299,7 @@ def week_window(reference=None):
     monday=reference-timedelta(days=reference.weekday())
     return monday,monday+timedelta(days=7),monday+timedelta(days=14)
 
-def prepare_week(snapshot,reference=None,week_offset=1,event_ids=None,preserve_existing=False,minimum_only=False):
+def prepare_week(snapshot,reference=None,week_offset=1,event_ids=None,preserve_existing=False,minimum_only=False,preserve_rates=False):
     """Completa planes de la próxima semana sin duplicar; todo o ningún cambio."""
     data=deepcopy(snapshot);monday,_,_=week_window(reference)
     start=monday+timedelta(days=7*week_offset);end=start+timedelta(days=7)
@@ -302,7 +321,7 @@ def prepare_week(snapshot,reference=None,week_offset=1,event_ids=None,preserve_e
                 data['assignments']=[a for a in data['assignments'] if a['id'] not in remove]
                 matching=[a for a in matching if a['id'] not in remove]
             for assignment in matching:
-                if preserve_existing: continue
+                if preserve_existing or preserve_rates: continue
                 if assignment['payCents']>0 and paid(assignment)>=assignment['payCents']: continue
                 if need['payCents']<paid(assignment): raise ValueError('La nueva paga sería menor que los anticipos entregados. No se guardó ningún cambio semanal.')
                 assignment['payCents']=need['payCents']
@@ -318,6 +337,7 @@ def prepare_envelopes(snapshot,reference=None):
     reference=date.fromisoformat(reference) if isinstance(reference,str) else reference or today()
     targets=[e for e in original['events'] if str(reference)<=e['startDate']<str(end) and not e['completed']]
     people={str(p['id']):p for p in original['personnel']}
+    rates=staff_pay_rates(original)
     requirements={};plans={}
     for event in targets:
         if not event.get('details',{}).get('personas'):
@@ -334,7 +354,7 @@ def prepare_envelopes(snapshot,reference=None):
             count=req['preferredWaiters'] if role=='Mesero' else max(FIXED_STAFF.get(role,0),need.get('count',default_count))
             if event['startDate']<str(start):
                 count=max(count,existing)
-            plan.append({'role':role,'count':count,'payCents':PAY_RATES.get(role,need.get('payCents',default_pay))})
+            plan.append({'role':role,'count':count,'payCents':rates[role]})
         plans[event['id']]=plan
     reduced=set();trimmed=set()
     # Primero se intenta el servicio normal. Si falta personal, se reduce sólo
@@ -353,7 +373,7 @@ def prepare_envelopes(snapshot,reference=None):
         try:
             ids={str(e['id']) for e in targets}
             data=prepare_week(data,reference,week_offset=0,event_ids=ids,preserve_existing=True,minimum_only=True)
-            data=prepare_week(data,reference,event_ids=ids,minimum_only=True)
+            data=prepare_week(data,reference,event_ids=ids,minimum_only=True,preserve_rates=True)
             break
         except ValueError as error:
             cause=error

@@ -91,14 +91,18 @@ def ui_component(ui_version):
     return st.components.v2.component('calderon_v2_'+ui_version[:12],html=(ROOT/'ui.html').read_text(),css=(ROOT/'ui.css').read_text(),js=(ROOT/'ui.js').read_text(),isolate_styles=True)
 
 ui_version=hashlib.sha256(b'\0'.join((ROOT/name).read_bytes() for name in ['ui.html','ui.css','ui.js'])).hexdigest()
-result=ui_component(ui_version)(key='calderon-ui-'+mode+'-'+actor+'-'+str(st.session_state.get('ui_epoch',0)),data={'snapshot':snapshot,'revision':revision,'today':str(today()),'now':datetime.now(ZoneInfo('America/Mexico_City')).strftime('%Y-%m-%dT%H:%M:%S'),'mode':mode,'initialPage':'inicio','rates':rules.PAY_RATES,'roleLabels':rules.ROLE_LABELS,'reply':st.session_state.get('reply')},on_command_change=lambda:None,height='content')
+result=ui_component(ui_version)(key='calderon-ui-'+mode+'-'+actor+'-'+str(st.session_state.get('ui_epoch',0)),data={'snapshot':snapshot,'revision':revision,'today':str(today()),'now':datetime.now(ZoneInfo('America/Mexico_City')).strftime('%Y-%m-%dT%H:%M:%S'),'mode':mode,'initialPage':'inicio','rates':rules.staff_pay_rates(snapshot),'roleLabels':rules.ROLE_LABELS,'reply':st.session_state.get('reply')},on_command_change=lambda:None,height='content')
 command=result.command
 if command and command.get('id')!=st.session_state.get('last_request'):
     request_id=command.get('id','');reply={'id':request_id,'ok':False}
     try:
         kind=command.get('type');base=command.get('revision')
         if kind=='save':
-            snapshot,revision=store.save(command.get('snapshot'),base,request_id,actor)
+            draft=command.get('snapshot')
+            if not isinstance(draft,dict): raise ValueError('Datos inválidos.')
+            draft={key:value for key,value in draft.items() if key!='payRates'}
+            if 'payRates' in snapshot: draft['payRates']=snapshot['payRates']
+            snapshot,revision=store.save(draft,base,request_id,actor)
             reply.update(ok=True,message='Guardado')
         elif kind=='save_event':
             current,current_rev=store.read()
@@ -114,7 +118,10 @@ if command and command.get('id')!=st.session_state.get('last_request'):
         elif kind=='auto_assign':
             current,current_rev=store.read()
             if base!=current_rev: raise Conflict('Otra persona actualizó los datos. Revisa la asignación actual y vuelve a intentarlo.')
-            changed=assign_auto(current,command.get('eventId'),command.get('role'),command.get('count'),command.get('payCents'))
+            role=command.get('role')
+            rates=rules.staff_pay_rates(current)
+            if role not in rates: raise ValueError('Selecciona un puesto válido.')
+            changed=assign_auto(current,command.get('eventId'),role,command.get('count'),rates[role])
             snapshot,revision=store.save(changed,base,request_id,actor)
             reply.update(ok=True,message='Personal asignado y guardado')
         elif kind=='replace_staff':
@@ -161,6 +168,32 @@ if last_pdf.get('pdf'):
 if last_pdf.get('contractPdf'):
     st.download_button('Descargar contrato PDF',base64.b64decode(last_pdf['contractPdf']),file_name=last_pdf['filename'],mime='application/pdf')
 
+if is_admin or mode=='pruebas':
+    with st.expander('Pagas por puesto'):
+        st.caption('Importes en pesos mexicanos por turno nuevo. Los turnos ya asignados conservan su paga.')
+        rates=rules.staff_pay_rates(snapshot)
+        with st.form('staff_pay_rates'):
+            left,right=st.columns(2)
+            fields={}
+            for index,role in enumerate(rules.ROLES):
+                fields[role]=(left if index%2==0 else right).number_input(
+                    rules.ROLE_LABELS.get(role,role),min_value=0.0,max_value=1_000_000_000.0,
+                    value=rates[role]/100,step=0.01,format='%.2f',key=f'staff_pay_{index}')
+            save_rates=st.form_submit_button('Guardar pagas')
+        if save_rates:
+            try:
+                changed=rules.update_staff_pay_rates(snapshot,{role:rules.cents(str(value)) for role,value in fields.items()})
+                if changed!=snapshot:
+                    store.save(changed,revision,'rates_'+rules.uid(),actor)
+                    st.session_state['staff_pay_saved']=True
+                    st.rerun()
+                st.success('Pagas guardadas.')
+            except Conflict:
+                st.error('Otra sesión guardó cambios. Revisa las tarifas actuales antes de intentar de nuevo.')
+            except ValueError as error: st.error(str(error))
+            except Exception: st.error('No se pudo confirmar el guardado de las tarifas.')
+        elif st.session_state.pop('staff_pay_saved',False):
+            st.success('Pagas guardadas.')
 if is_admin or mode=='pruebas':
     with st.expander('Respaldo de la base' if is_admin else 'Respaldo y pruebas'):
         st.download_button('Descargar respaldo JSON',json.dumps(snapshot,ensure_ascii=False,indent=2),file_name='calderon-respaldo.json',mime='application/json')
