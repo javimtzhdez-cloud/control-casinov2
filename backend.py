@@ -104,12 +104,13 @@ def update_staff_pay_rates(data, rates):
     return validate(changed)
 
 
-def staffing_requirements(personas, shared_kitchen=False):
+def staffing_requirements(personas, shared_kitchen=False, *, casino_id=None):
     guests=integer(personas,1,10000)
     tables=(guests+9)//10
     return {**FIXED_STAFF,'tables':tables,'preferredWaiters':max(1,guests//20,(tables+2)//3),
         'minimumWaiters':(tables+2)//3,'Garrotero':(guests+99)//100,
-        'Cocina':1 if shared_kitchen else FIXED_STAFF['Cocina']}
+        'Cocina':1 if shared_kitchen else FIXED_STAFF['Cocina'],
+        'DJ':0 if casino_id in (3,4) else FIXED_STAFF['DJ']}
 
 
 def events_sharing_kitchen(events):
@@ -427,7 +428,8 @@ def prepare_envelopes(snapshot,reference=None):
     for event in targets:
         if not event.get('details',{}).get('personas'):
             raise ValueError(f"{event['name']}: captura el número de personas antes de preparar los sobres. No se guardó ningún cambio semanal.")
-        req=staffing_requirements(event['details']['personas'],event['id'] in shared);requirements[event['id']]=req
+        req=staffing_requirements(event['details']['personas'],event['id'] in shared,casino_id=event['casinoId'])
+        requirements[event['id']]=req
         old={n['role']:n for n in event.get('staffing',[])}
         shifts=[a for a in original['assignments'] if str(a['eventId'])==str(event['id'])]
         plan=[]
@@ -437,6 +439,7 @@ def prepare_envelopes(snapshot,reference=None):
             default_count=max(existing,OPTIONAL_STAFF.get(role,0))
             if role=='Mesero': count=req['preferredWaiters']
             elif role in {'Garrotero','Cocina'}: count=max(req[role],existing)
+            elif role=='DJ' and not req['DJ']: count=existing
             else: count=max(req.get(role,0),need.get('count',default_count))
             if event['startDate']<str(start):
                 count=max(count,existing)
@@ -486,8 +489,27 @@ def prepare_envelopes(snapshot,reference=None):
             data=extra
             next(n for e in data['events'] if e['id']==event['id'] for n in e['staffing'] if n['role']=='Mesero')['count']+=1
             changed=True
-    # Sólo después de cubrir los mínimos se intentan los puestos y refuerzos flexibles.
-    for event in sorted(targets,key=lambda e:(e['startDate'],e['startTime'],e['casinoId'])):
+    # Se intenta cubrir Puerta y Poli antes de asignar otros puestos opcionales.
+    upcoming=sorted(targets,key=lambda e:(e['startDate'],e['startTime'],e['casinoId']))
+    for event in upcoming:
+        event_id=event['id']
+        planned=next(e['staffing'] for e in data['events'] if e['id']==event_id)
+        covered={a['role'] for a in data['assignments'] if a['eventId']==event_id}
+        security=[need for need in planned if need['role'] in {'Puerta','Poli'} and need['count'] and need['role'] not in covered]
+        best=data
+        for order in (security,security[::-1]) if len(security)==2 else (security,):
+            attempt=data
+            for need in order:
+                try: attempt=assign_auto(attempt,event_id,need['role'],1,need['payCents'])
+                except InsufficientStaff: continue
+            if len(attempt['assignments'])>len(best['assignments']):
+                best=attempt
+            if len(best['assignments'])-len(data['assignments'])==len(security):
+                break
+        data=best
+
+    # Los demás puestos opcionales y refuerzos se asignan si queda personal.
+    for event in upcoming:
         plan=next(e['staffing'] for e in data['events'] if e['id']==event['id'])
         for need in plan:
             role=need['role']

@@ -443,12 +443,12 @@ def test_demo_button_assigns_only_week_two_and_preserves_week_one():
     shifts_before=deepcopy(original['assignments'])
     with simulation_clock(ENVELOPE_DEMO_DAY):
         prepared=prepare_envelopes(original)
-        assert len(prepared['assignments'])==42
+        assert len(prepared['assignments'])==40
         assert prepared['events'][0]==event_before
         assert [a for a in prepared['assignments'] if a['eventId']==current['id']]==shifts_before
         for event in prepared['events'][1:]:
             counts={r:sum(a['eventId']==event['id'] and a['role']==r for a in prepared['assignments']) for r in ROLES}
-            assert counts=={'Mesero':5,'Maestro de ceremonias':1,'DJ':1,'Cocina':2,'Baños':1,'Poli':1,'Puerta':1,'Barra':2,'Garrotero':1}
+            assert counts=={'Mesero':5,'Maestro de ceremonias':1,'DJ':0,'Cocina':2,'Baños':1,'Poli':1,'Puerta':1,'Barra':2,'Garrotero':1}
         rows=envelopes(prepared)
         mc=next(r for r in rows if r['person']['role']=='Maestro de ceremonias')
         assert mc['amount']==50000 and mc['eventCount']==1 and len(mc['upcoming'])==2
@@ -765,3 +765,47 @@ def test_directory_replacement_keeps_settings_and_rejects_a_conflicting_batch():
     batch['events'].append(event_on('2026-12-11','18:00',1,name='En conflicto'))
     with pytest.raises(ValueError,match='6 horas'):
         prepare_directory_replacement(old,batch)
+
+
+@pytest.mark.parametrize('casino_id',[3,4])
+@pytest.mark.parametrize('reference',['2026-11-17','2026-11-23'])
+def test_anakai_and_regina_ignore_old_dj_staffing_targets(casino_id,reference):
+    state=staff_scenario(20,1)
+    event=state['events'][0]
+    event['casinoId']=casino_id
+    next(need for need in event['staffing'] if need['role']=='DJ')['count']=1
+    prepared=prepare_envelopes(state,reference)
+    assert not any(shift['role']=='DJ' for shift in prepared['assignments'])
+    assert next(need for need in prepared['events'][0]['staffing'] if need['role']=='DJ')['count']==0
+
+
+def test_regina_keeps_an_existing_dj_shift_and_its_rate():
+    state=staff_scenario(20,1)
+    event=state['events'][0]
+    event['casinoId']=4
+    state=assign_auto(state,event['id'],'DJ',1,45000)
+    existing=next(shift for shift in state['assignments'] if shift['role']=='DJ')
+    prepared=prepare_envelopes(state,'2026-11-17')
+    assert [shift for shift in prepared['assignments'] if shift['role']=='DJ']==[existing]
+
+
+@pytest.mark.parametrize('role',['Puerta','Poli'])
+def test_one_available_security_role_is_enough(role):
+    state=staff_scenario(20,1)
+    state['events'][0]['staffing']=[]
+    state['personnel'].append(dict(id=uid(),name='Personal de seguridad',role=role,casino='Esmeralda'))
+    prepared=prepare_envelopes(state,'2026-11-17')
+    assert [shift['role'] for shift in prepared['assignments'] if shift['role'] in {'Puerta','Poli'}]==[role]
+
+
+def test_security_uses_both_roles_when_a_flexible_worker_can_fill_the_gap():
+    state=staff_scenario(20,1)
+    state['events'][0]['staffing']=[]
+    state['personnel'].extend([
+        dict(id='flexible',name='Ana',role='Poli',roles=['Poli','Puerta'],casino='Esmeralda'),
+        dict(id='vigilante',name='Bruno',role='Poli',casino='Sophia'),
+    ])
+    prepared=prepare_envelopes(state,'2026-11-17')
+    assert {shift['role']:shift['personId'] for shift in prepared['assignments'] if shift['role'] in {'Puerta','Poli'}}=={
+        'Puerta':'flexible','Poli':'vigilante',
+    }
