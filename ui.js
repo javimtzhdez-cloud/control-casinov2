@@ -834,7 +834,7 @@ const root=parentElement.querySelector('#calderon-design');
     const starts=[earlier,...overlap.map(start).filter(time=>time>earlier)];
     const shared=starts.some(time=>overlap.filter(e=>start(e)<=time&&time<end(e)).length>=2);
     return {tables,Mesero:people?Math.max(1,Math.floor(people/20),Math.ceil(tables/3)):0,
-      Baños:0,Barra:[3,4].includes(event.casinoId)?1:2,'Maestro de ceremonias':1,Poli:0,Puerta:0,Cocina:shared?1:2,DJ:[3,4].includes(event.casinoId)?0:1,Garrotero:Math.max(1,Math.ceil(people/100))};
+      Baños:0,Barra:[3,4].includes(event.casinoId)?1:2,'Maestro de ceremonias':1,Poli:0,Puerta:0,Cocina:shared?1:2,DJ:[3,4].includes(event.casinoId)?0:1,Garrotero:Math.max(1,Math.ceil(people/150))};
   }
   function renderWeeklyPlans(){
     const host=root.querySelector('#oc-weekly-plans');

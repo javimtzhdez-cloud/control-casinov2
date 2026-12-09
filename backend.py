@@ -109,7 +109,7 @@ def staffing_requirements(personas, shared_kitchen=False, *, casino_id=None):
     guests=integer(personas,1,10000)
     tables=(guests+9)//10
     return {**FIXED_STAFF,'tables':tables,'preferredWaiters':max(1,guests//20,(tables+2)//3),
-        'minimumWaiters':(tables+2)//3,'Garrotero':(guests+99)//100,
+        'minimumWaiters':(tables+2)//3,'Garrotero':(guests+149)//150,
         'Barra':1 if casino_id in (3,4) else FIXED_STAFF['Barra'],
         'Cocina':1 if shared_kitchen else FIXED_STAFF['Cocina'],
         'DJ':0 if casino_id in (3,4) else FIXED_STAFF['DJ']}
@@ -489,11 +489,12 @@ def prepare_week(snapshot,reference=None,week_offset=1,event_ids=None,preserve_e
             except ValueError as error: raise ValueError(f"{event['name']} ({event['startDate']}): {error} No se guardó ningún cambio semanal.") from error
     return validate(data)
 
-def prepare_envelopes(snapshot,reference=None):
+def prepare_envelopes(snapshot,reference=None, *, current_week_only=False):
     """Exige puestos mínimos y reparte meseros sin exceder tres mesas por persona."""
     original=validate(snapshot);_,start,end=week_window(reference)
     reference=date.fromisoformat(reference) if isinstance(reference,str) else reference or today()
-    targets=[e for e in original['events'] if str(reference)<=e['startDate']<str(end) and not e['completed'] and e['details'].get('staffingMode')!='none']
+    limit=start if current_week_only else end
+    targets=[e for e in original['events'] if str(reference)<=e['startDate']<str(limit) and not e['completed'] and e['details'].get('staffingMode')!='none']
     people={str(p['id']):p for p in original['personnel']}
     rates=staff_pay_rates(original)
     requirements={};plans={}
@@ -625,6 +626,23 @@ def prepare_envelopes(snapshot,reference=None):
                 try: data=assign_auto(data,event['id'],role,1,need['payCents'])
                 except InsufficientStaff: break
     return validate(data)
+
+def prepare_envelopes_for_payment(snapshot,reference=None):
+    """Prepara los sobres de esta semana aunque el próximo equipo quede pendiente."""
+    try:
+        return prepare_envelopes(snapshot,reference),None
+    except ValueError as error:
+        _,next_week,following_week=week_window(reference)
+        has_future_team=any(str(next_week)<=event['startDate']<str(following_week)
+                            and not event.get('completed')
+                            and event.get('details',{}).get('staffingMode')!='none'
+                            for event in snapshot['events'])
+        if not has_future_team:
+            raise
+        current=prepare_envelopes(snapshot,reference,current_week_only=True)
+        warning=str(error).removesuffix(' No se guardó ningún cambio semanal.')
+        return current,warning
+
 
 def weekly_notices(data,reference=None):
     reference=date.fromisoformat(reference) if isinstance(reference,str) else reference or today()

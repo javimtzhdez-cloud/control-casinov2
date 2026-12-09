@@ -15,8 +15,8 @@ from calderon_runtime import load_runtime
 ROOT=Path(__file__).resolve().parent
 runtime=load_runtime(ROOT)
 rules=runtime.backend
-today,empty_state,assign_auto,prepare_envelopes,week_window=(
-    getattr(rules,name) for name in ('today','empty_state','assign_auto','prepare_envelopes','week_window'))
+today,empty_state,assign_auto,week_window=(
+    getattr(rules,name) for name in ('today','empty_state','assign_auto','week_window'))
 MemoryStore,PostgresStore,Conflict=runtime.storage.MemoryStore,runtime.storage.PostgresStore,runtime.storage.Conflict
 envelope_pdf,contract_pdf=runtime.printing.envelope_pdf,runtime.printing.contract_pdf
 st.set_page_config(page_title='Organización Calderón',page_icon='🎟️',layout='wide',initial_sidebar_state='collapsed')
@@ -145,13 +145,17 @@ if command and command.get('id')!=st.session_state.get('last_request'):
         elif kind in ['prepare_week','prepare_envelopes']:
             current,current_rev=store.read()
             if base!=current_rev: raise Conflict('Otra persona actualizó los datos. Pulsa Actualizar y vuelve a entrar a Sobres.')
-            changed=rules.remember_prepared_envelopes(prepare_envelopes(current))
+            prepared,next_warning=rules.prepare_envelopes_for_payment(current)
+            changed=rules.remember_prepared_envelopes(prepared)
             if changed!=current: snapshot,revision=store.save(changed,base,request_id,actor)
             rows=rules.payment_envelopes(changed)
             total=sum(bool(r['amount']) for r in rows)
             ready=sum(r['ready'] and bool(r['amount']) for r in rows)
             added=len(changed['assignments'])-len(current['assignments'])
-            reply.update(ok=True,message=f'{total} sobres preparados · {ready} listos para entregar · {added} turnos nuevos. Confirma los eventos al terminar antes de pagar.')
+            message=f'{total} sobres preparados · {ready} listos para entregar · {added} turnos nuevos. Confirma los eventos al terminar antes de pagar.'
+            if next_warning:
+                message+=' Los turnos de la próxima semana quedaron pendientes. '+next_warning
+            reply.update(ok=True,message=message)
         elif kind=='deliver_envelope':
             current,current_rev=store.read()
             if base!=current_rev: raise Conflict('Otra persona actualizó los datos. Revisa el sobre antes de pagar.')

@@ -554,11 +554,11 @@ def test_optional_staff_can_be_missing_even_when_requested():
     assert prepare_envelopes(result,'2026-11-17')==result
 
 
-@pytest.mark.parametrize('guests,garroteros',[(1,1),(100,1),(101,2),(200,2),(201,3)])
-def test_one_garrotero_per_hundred_guests(guests,garroteros):
+@pytest.mark.parametrize('guests,garroteros',[(1,1),(100,1),(150,1),(151,2),(200,2),(300,2),(301,3)])
+def test_one_garrotero_per_150_guests(guests,garroteros):
     assert staffing_requirements(guests)['Garrotero']==garroteros
-    if guests==101:
-        source=staff_scenario(guests,5)
+    if guests==151:
+        source=staff_scenario(guests,7)
         source['personnel'].append(dict(id=uid(),name='Refuerzo garrotero',role='Garrotero',casino='Sophia'))
         assigned=prepare_envelopes(source,'2026-11-17')
         assert sum(a['role']=='Garrotero' for a in assigned['assignments'])==2
@@ -922,3 +922,20 @@ def test_event_tab_customizes_one_event_and_keeps_automatic_neighbors():
         prepared=prepare_envelopes(changed)
     assert [shift['role'] for shift in prepared['assignments'] if shift['eventId']==event['id']]==['Barra']
     assert sum(shift['role']=='Barra' for shift in prepared['assignments'] if shift['eventId']==neighbor['id'])==2
+
+
+def test_next_week_shortage_does_not_block_current_envelopes():
+    from backend import prepare_envelopes_for_payment
+    state=staff_scenario(20,1)
+    current=state['events'][0]
+    current.update(event_on('2026-11-20',name='Esta semana'))
+    current['details']['personas']='20'
+    future=event_on('2026-11-27',name='Próxima semana')
+    future['details']['staffingMode']='custom'
+    future['staffing']=[dict(role='Garrotero',count=2,payCents=PAY_RATES['Garrotero'])]
+    state['events'].append(future)
+    prepared,warning=prepare_envelopes_for_payment(state,'2026-11-17')
+    assert 'Garrotero' in warning and 'Próxima semana' in warning
+    assert {shift['eventId'] for shift in prepared['assignments']}=={current['id']}
+    assert any(row['amount'] for row in payment_envelopes(prepared,'2026-11-17'))
+    assert not state['assignments']
