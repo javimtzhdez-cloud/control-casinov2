@@ -313,7 +313,9 @@ def test_waiter_shortage_falls_back_to_three_tables_per_person():
 
 
 def test_shortage_does_not_exceed_three_tables_or_save_partial_work():
-    s=staff_scenario(45,1);before=deepcopy(s)
+    s=staff_scenario(45,1)
+    s['personnel']=[person for person in s['personnel'] if person['role']!='Garrotero']
+    before=deepcopy(s)
     with pytest.raises(ValueError,match='3 mesas'):prepare_envelopes(s,'2026-11-17')
     assert s==before
 
@@ -443,12 +445,12 @@ def test_demo_button_assigns_only_week_two_and_preserves_week_one():
     shifts_before=deepcopy(original['assignments'])
     with simulation_clock(ENVELOPE_DEMO_DAY):
         prepared=prepare_envelopes(original)
-        assert len(prepared['assignments'])==40
+        assert len(prepared['assignments'])==38
         assert prepared['events'][0]==event_before
         assert [a for a in prepared['assignments'] if a['eventId']==current['id']]==shifts_before
         for event in prepared['events'][1:]:
             counts={r:sum(a['eventId']==event['id'] and a['role']==r for a in prepared['assignments']) for r in ROLES}
-            assert counts=={'Mesero':5,'Maestro de ceremonias':1,'DJ':0,'Cocina':2,'Baños':1,'Poli':1,'Puerta':1,'Barra':2,'Garrotero':1}
+            assert counts=={'Mesero':5,'Maestro de ceremonias':1,'DJ':0,'Cocina':2,'Baños':1,'Poli':1,'Puerta':1,'Barra':1,'Garrotero':1}
         rows=envelopes(prepared)
         mc=next(r for r in rows if r['person']['role']=='Maestro de ceremonias')
         assert mc['amount']==50000 and mc['eventCount']==1 and len(mc['upcoming'])==2
@@ -861,6 +863,8 @@ def test_staffing_prioritizes_three_specialists_then_bar_and_cleaning_backups():
     state['personnel'].remove(masters.pop())
     bar=next(person for person in state['personnel'] if person['role']=='Barra')
     bar['roles']=['Barra','Maestro de ceremonias']
+    extras=[person for person in state['personnel'] if person['role']=='Barra' and person is not bar][-2:]
+    for person in extras: state['personnel'].remove(person)
     cleaning=dict(id='cleaning_backup',name='Personal flexible',role='Baños',roles=['Baños','Barra'],casino='Regina')
     state['personnel'].append(cleaning)
     for event in state['events']:
@@ -872,7 +876,33 @@ def test_staffing_prioritizes_three_specialists_then_bar_and_cleaning_backups():
     assert {shift['personId'] for shift in shifts if shift['role']=='Maestro de ceremonias'}=={
         bar['id'],*(person['id'] for person in masters),
     }
-    assert sum(shift['role']=='Barra' for shift in shifts)==8
+    assert sum(shift['role']=='Barra' for shift in shifts)==6
     assert [shift['role'] for shift in shifts if shift['personId']==cleaning['id']]==['Barra']
     assert len({shift['personId'] for shift in shifts})==len(shifts)
     assert prepare_envelopes(prepared,'2026-11-23')==prepared
+
+
+@pytest.mark.parametrize('casino_id',[3,4])
+def test_anakai_and_regina_use_one_bar_even_with_old_staffing_plan(casino_id):
+    state=staff_scenario(20,1)
+    event=state['events'][0]
+    event['casinoId']=casino_id
+    next(need for need in event['staffing'] if need['role']=='Barra')['count']=2
+    prepared=prepare_envelopes(state,'2026-11-17')
+    assert sum(shift['role']=='Barra' for shift in prepared['assignments'])==1
+
+
+@pytest.mark.parametrize('existing_runner',[False,True])
+def test_garrotero_can_cover_tables_and_leave_his_position_open(existing_runner):
+    state=staff_scenario(45,1)
+    event_id=state['events'][0]['id']
+    runner=next(person for person in state['personnel'] if person['role']=='Garrotero')
+    if existing_runner:
+        state=assign_auto(state,event_id,'Garrotero',1,PAY_RATES['Garrotero'])
+    prepared=prepare_envelopes(state,'2026-11-17')
+    shifts=prepared['assignments']
+    borrowed=next(shift for shift in shifts if shift['personId']==runner['id'])
+    assert borrowed['role']=='Mesero' and borrowed['payCents']==PAY_RATES['Mesero']
+    assert sum(shift['role']=='Mesero' for shift in shifts)==2
+    assert all(shift['role']!='Garrotero' for shift in shifts)
+    assert prepare_envelopes(prepared,'2026-11-17')==prepared

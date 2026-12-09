@@ -110,6 +110,7 @@ def staffing_requirements(personas, shared_kitchen=False, *, casino_id=None):
     tables=(guests+9)//10
     return {**FIXED_STAFF,'tables':tables,'preferredWaiters':max(1,guests//20,(tables+2)//3),
         'minimumWaiters':(tables+2)//3,'Garrotero':(guests+99)//100,
+        'Barra':1 if casino_id in (3,4) else FIXED_STAFF['Barra'],
         'Cocina':1 if shared_kitchen else FIXED_STAFF['Cocina'],
         'DJ':0 if casino_id in (3,4) else FIXED_STAFF['DJ']}
 
@@ -372,7 +373,7 @@ def replace_staff(snapshot,event_id,assignment_id,person_id):
     return validate(data)
 
 
-def assign_auto(snapshot,event_id,role,count,pay):
+def assign_auto(snapshot,event_id,role,count,pay, *, allow_runners=False):
     data=deepcopy(snapshot);count=integer(count,1,1000);pay=integer(pay)
     event=next((e for e in data['events'] if str(e['id'])==str(event_id)),None)
     if not event or event.get('completed'): raise ValueError('Selecciona un evento programado.')
@@ -391,7 +392,10 @@ def assign_auto(snapshot,event_id,role,count,pay):
     for a in data['assignments']:
         shift=event_map[str(a['eventId'])]
         if begin<datetime.fromisoformat(shift['endDate']+'T'+shift['endTime']) and end>datetime.fromisoformat(shift['startDate']+'T'+shift['startTime'])-timedelta(minutes=90): busy.add(str(a['personId']))
-    available=sorted([p for p in data['personnel'] if p.get('active',True) and role in p.get('roles',[p['role']]) and str(p['id']) not in busy],key=rank)
+    def qualified(person):
+        return role in person.get('roles',[person['role']]) or (
+            allow_runners and role=='Mesero' and person['role']=='Garrotero')
+    available=sorted([p for p in data['personnel'] if p.get('active',True) and qualified(p) and str(p['id']) not in busy],key=rank)
     if len(available)<count: raise InsufficientStaff(role,event_id,f'Faltan {count-len(available)} personas disponibles para {role}. No se asignó nadie.')
     for p in available[:count]: data['assignments'].append({'id':uid(),'personId':str(p['id']),'eventId':str(event_id),'payCents':pay,'role':role})
     return validate(data)
@@ -401,7 +405,7 @@ def week_window(reference=None):
     monday=reference-timedelta(days=reference.weekday())
     return monday,monday+timedelta(days=7),monday+timedelta(days=14)
 
-def prepare_week(snapshot,reference=None,week_offset=1,event_ids=None,preserve_existing=False,minimum_by_event=None,preserve_rates=False):
+def prepare_week(snapshot,reference=None,week_offset=1,event_ids=None,preserve_existing=False,minimum_by_event=None,preserve_rates=False, *, runner_fallback=frozenset(), waived_runners=frozenset()):
     """Completa planes de la próxima semana sin duplicar; todo o ningún cambio."""
     data=deepcopy(snapshot);monday,_,_=week_window(reference)
     start=monday+timedelta(days=7*week_offset);end=start+timedelta(days=7)
@@ -410,6 +414,9 @@ def prepare_week(snapshot,reference=None,week_offset=1,event_ids=None,preserve_e
     if minimum_by_event is not None:
         duties.sort(key=lambda duty:(duty[0]['startDate'],STAFFING_PRIORITY.index(duty[1]['role'])))
     people={str(p['id']):p for p in data['personnel']}
+    same_day={}
+    for event in events:
+        same_day.setdefault(event['startDate'],set()).add(event['id'])
     for event,need in duties:
         role=need['role']
         if minimum_by_event is not None and role in OPTIONAL_STAFF: continue
@@ -429,8 +436,16 @@ def prepare_week(snapshot,reference=None,week_offset=1,event_ids=None,preserve_e
             if need['payCents']<paid(assignment): raise ValueError('La nueva paga sería menor que los anticipos entregados. No se guardó ningún cambio semanal.')
             assignment['payCents']=need['payCents']
         missing=target-len(matching)
+        if role=='Garrotero' and missing>0:
+            date=event['startDate']
+            if date in (runner_fallback | waived_runners) and any(
+                shift['role']=='Mesero' and people[shift['personId']]['role']=='Garrotero'
+                and shift['eventId'] in same_day[event['startDate']]
+                for shift in data['assignments']
+            ): continue
         if missing>0:
-            try: data=assign_auto(data,event['id'],need['role'],missing,need['payCents'])
+            try: data=assign_auto(data,event['id'],need['role'],missing,need['payCents'],
+                                 allow_runners=event['startDate'] in runner_fallback)
             except ValueError as error: raise ValueError(f"{event['name']} ({event['startDate']}): {error} No se guardó ningún cambio semanal.") from error
     return validate(data)
 
@@ -462,23 +477,23 @@ def prepare_envelopes(snapshot,reference=None):
             default_count=max(existing,OPTIONAL_STAFF.get(role,0))
             if custom: count=max(need.get('count',0),existing)
             elif role=='Mesero': count=req['preferredWaiters']
-            elif role in {'Garrotero','Cocina'}: count=max(req[role],existing)
+            elif role in {'Garrotero','Cocina'} or (role=='Barra' and event['casinoId'] in (3,4)): count=max(req[role],existing)
             elif role=='DJ' and not req['DJ']: count=existing
             else: count=max(req.get(role,0),need.get('count',default_count))
             if event['startDate']<str(start):
                 count=max(count,existing)
             plan.append({'role':role,'count':count,'payCents':rates[role]})
         plans[event['id']]=plan
-    reduced=set();trimmed=set();released_cleaning=set()
+    reduced=set();trimmed=set();released=set();runner_fallback=set();waived_runners=set()
     target_by_id={event['id']:event for event in targets}
     paid_shifts={payment['assignmentId'] for payment in original['staffPayments']}
     current_time=datetime.now(ZoneInfo('America/Mexico_City')).strftime('%H:%M')
     now=(str(reference),current_time if reference==today() else '00:00')
     # Primero se intenta el servicio normal. Si falta personal, se reduce sólo
     # la fecha afectada. Se reservan los mínimos de todos sus eventos.
-    for _ in range(2*len(targets)+len(original['assignments'])+1):
+    for _ in range(4*len(targets)+len(original['assignments'])+1):
         data=deepcopy(original)
-        data['assignments']=[shift for shift in data['assignments'] if shift['id'] not in released_cleaning]
+        data['assignments']=[shift for shift in data['assignments'] if shift['id'] not in released]
         for event in data['events']:
             if event['id'] not in plans: continue
             event['staffing']=deepcopy(plans[event['id']])
@@ -490,8 +505,8 @@ def prepare_envelopes(snapshot,reference=None):
                 next(n for n in event['staffing'] if n['role']=='Mesero')['count']=count
         try:
             ids={str(e['id']) for e in targets}
-            data=prepare_week(data,reference,week_offset=0,event_ids=ids,preserve_existing=True,minimum_by_event=requirements)
-            data=prepare_week(data,reference,event_ids=ids,minimum_by_event=requirements,preserve_rates=True)
+            data=prepare_week(data,reference,week_offset=0,event_ids=ids,preserve_existing=True,minimum_by_event=requirements,runner_fallback=runner_fallback,waived_runners=waived_runners)
+            data=prepare_week(data,reference,event_ids=ids,minimum_by_event=requirements,preserve_rates=True,runner_fallback=runner_fallback,waived_runners=waived_runners)
             break
         except ValueError as error:
             cause=error
@@ -501,17 +516,29 @@ def prepare_envelopes(snapshot,reference=None):
             day=event['startDate']
             if cause.role in STAFFING_PRIORITY[:5]:
                 substitute=next((shift for shift in original['assignments']
-                    if shift['role']=='Baños' and shift['id'] not in released_cleaning and shift['id'] not in paid_shifts
+                    if shift['role']=='Baños' and shift['id'] not in released and shift['id'] not in paid_shifts
                     and shift['eventId'] in target_by_id and target_by_id[shift['eventId']]['startDate']==day
                     and tuple(reporting_time(target_by_id[shift['eventId']])[key] for key in ('date','time'))>now
                     and people[shift['personId']]['active'] and cause.role in people[shift['personId']]['roles']),None)
                 if substitute is not None:
-                    released_cleaning.add(substitute['id'])
+                    released.add(substitute['id'])
                     continue
+            if cause.role=='Garrotero' and day not in waived_runners:
+                waived_runners.add(day)
+                continue
             if cause.role!='Mesero' or cause.event_id in custom_ids: raise
             if day not in reduced: reduced.add(day)
             elif day not in trimmed: trimmed.add(day)
-            else: raise ValueError(str(error)+' No hay suficientes meseros ni atendiendo hasta 3 mesas por persona.') from error
+            elif day not in runner_fallback: runner_fallback.add(day)
+            else:
+                substitute=next((shift for shift in original['assignments']
+                    if shift['role']=='Garrotero' and shift['id'] not in released and shift['id'] not in paid_shifts
+                    and shift['eventId'] in target_by_id and target_by_id[shift['eventId']]['startDate']==day
+                    and tuple(reporting_time(target_by_id[shift['eventId']])[key] for key in ('date','time'))>now
+                    and people[shift['personId']]['active']),None)
+                if substitute is None:
+                    raise ValueError(str(error)+' No hay suficientes meseros ni atendiendo hasta 3 mesas por persona.') from error
+                released.add(substitute['id'])
     else: raise ValueError('No se pudo completar el equipo sin exceder tres mesas por mesero.')
     # Si hay algún mesero libre tras cubrir los mínimos de todos los eventos,
     # se agrega de forma gradual para acercarse al reparto de dos mesas.

@@ -40,7 +40,7 @@ def test_app_weekly_assignment_and_contract_download_commands():
     key='calderon-ui-pruebas-pruebas-0'
     at.session_state[key]={'command':dict(id=uid(),revision=0,type='prepare_envelopes')};at.run()
     assert not at.exception and at.session_state['reply']['ok']
-    saved,revision=at.session_state['test_store'].read();assert len(saved['assignments'])==11
+    saved,revision=at.session_state['test_store'].read();assert len(saved['assignments'])==10
     assert all(shift['role']!='DJ' for shift in saved['assignments'])
     at.session_state[key]={'command':dict(id=uid(),revision=revision,type='contract',eventId='fiesta')};at.run()
     assert not at.exception and at.session_state['reply'].get('contractPdf','').startswith('JVBER'),at.session_state['reply']
