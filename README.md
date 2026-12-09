@@ -32,7 +32,7 @@ Una base nueva inicia sin personal, eventos, turnos ni pagos. Agrega el personal
 
 El **modo pruebas** conserva los cambios sólo durante la sesión y no los comparte entre navegadores. Para que el equipo comparta y conserve los datos, usa el **modo compartido** con la base configurada en Secrets. La actualización de código conserva los registros de esa base.
 
-El administrador puede descargar el JSON completo en **Respaldo de la base**. En modo pruebas está en **Respaldo y pruebas**. Para probar una base vacía, confirma la casilla y pulsa **Vaciar pruebas**. Para importar un respaldo, primero la base debe estar vacía. El JSON no contiene contraseñas. No lo subas a un repositorio si contiene información real.
+El administrador puede descargar el JSON completo en **Respaldo de la base**. Ahí también puede ver cuánto del límite de la app ocupan los registros activos y exportar los eventos cerrados hace 30 días o más sin cobros ni pagos al personal pendientes. La exportación trae los registros relacionados y se puede importar en una base vacía. Descargarla no elimina eventos ni reduce el tamaño de la base activa. En modo pruebas está en **Respaldo y pruebas**. Para probar una base vacía, confirma la casilla y pulsa **Vaciar pruebas**. Para importar un respaldo, primero la base debe estar vacía. El JSON no contiene contraseñas. No lo subas a un repositorio si contiene información real.
 
 En los guardados debe aparecer **Guardado** en la cabecera. Si aparece un conflicto entre sesiones, la aplicación carga los datos actuales y rechaza el cambio que partía de una versión anterior; revisa y repite esa operación. Si se pierde la conexión al confirmar, pulsa **Actualizar** antes de repetir un cobro.
 

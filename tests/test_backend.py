@@ -604,3 +604,42 @@ def test_replace_staff_preserves_role_and_recalculates_envelopes_without_attenda
         assert replacement['balance']==25000 and replacement['assignment']['role']=='Baños'
         assert replacement['assignment']['replacedPersonIds']==[javier['id']]
         assert 'attended' not in replacement['assignment']
+
+
+def test_closed_events_export_keeps_only_old_settled_events_and_linked_records():
+    from backend import closed_events_export, state_character_count, STATE_CHARACTER_LIMIT
+
+    reference=date(2026,12,9)
+    cutoff=str(reference-timedelta(days=30))
+    state=empty_state()
+    state['personnel']=[dict(id='paid_worker',name='Trabajador ficticio',role='Mesero',casino='Esmeralda'),
+                        dict(id='unused_worker',name='Sin turnos',role='Mesero',casino='Sophia')]
+    cases=[
+        ('eligible',cutoff,True,'100',10000,'fully_paid','12:00'),
+        ('open','2026-11-03',False,'100',10000,'no_shift','12:00'),
+        ('recent','2026-11-25',True,'100',10000,'no_shift','12:00'),
+        ('client_unpaid','2026-11-04',True,'100',5000,'no_shift','12:00'),
+        ('staff_unpaid','2026-11-05',True,'100',10000,'partially_paid','12:00'),
+        ('unknown_price','2026-11-06',True,'',0,'no_shift','12:00'),
+        ('ends_after_cutoff',cutoff,True,'0',0,'no_shift','22:00'),
+    ]
+    for name,day,done,price,paid,staff,start in cases:
+        e=event_on(day,start=start,casino=2 if name=='ends_after_cutoff' else 1,name=name)
+        e.update(completed=done,details=dict(personas='1',precioPersona=price))
+        if paid:
+            e['payments']=[dict(id=uid(),date=day,concept='Abono',amount=paid,method='Efectivo')]
+        state['events'].append(e)
+        if staff!='no_shift':
+            shift_id=uid()
+            state['assignments'].append(dict(id=shift_id,eventId=e['id'],personId='paid_worker',role='Mesero',payCents=32000))
+            state['staffPayments'].append(dict(id=uid(),assignmentId=shift_id,date=day,
+                amount=32000 if staff=='fully_paid' else 10000,method='Efectivo'))
+    with simulation_clock(reference):
+        snapshot=validate(state)
+        before=deepcopy(snapshot)
+        exported=closed_events_export(snapshot)
+        assert [event['name'] for event in exported['events']]==['eligible']
+        assert [person['id'] for person in exported['personnel']]==['paid_worker']
+        assert [payment['amount'] for payment in exported['staffPayments']]==[32000]
+        assert validate(exported)==exported and snapshot==before
+        assert 0<state_character_count(exported)<state_character_count(snapshot)<STATE_CHARACTER_LIMIT

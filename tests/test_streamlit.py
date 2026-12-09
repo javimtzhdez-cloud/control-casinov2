@@ -122,5 +122,6 @@ def test_individual_accounts_and_admin_backups(monkeypatch):
         assert not at.exception and at.session_state['calderon_auth']['user']==username
         assert bool(at.get('file_uploader'))==(username=='admin')
         assert bool(at.get('download_button'))==(username=='admin')
+        assert bool(at.get('progress'))==(username=='admin')
         next(button for button in at.button if button.label=='Cerrar sesión').click().run()
         assert not at.get('bidi_component')

@@ -164,6 +164,19 @@ if last_pdf.get('contractPdf'):
 if is_admin or mode=='pruebas':
     with st.expander('Respaldo de la base' if is_admin else 'Respaldo y pruebas'):
         st.download_button('Descargar respaldo JSON',json.dumps(snapshot,ensure_ascii=False,indent=2),file_name='calderon-respaldo.json',mime='application/json')
+        if is_admin:
+            used=rules.state_character_count(snapshot)
+            limit=rules.STATE_CHARACTER_LIMIT
+            st.progress(min(used/limit,1.0),text=f'{used:,} de {limit:,} caracteres del límite de la app')
+            st.caption('Este indicador mide tus registros activos; no mide el espacio total de Supabase.')
+            if used>=0.8*limit:
+                st.warning('Tus registros se están acercando al límite de la app.')
+            archive=rules.closed_events_export(snapshot)
+            count=len(archive['events'])
+            st.caption(f'{count} eventos para exportar. Se incluyen eventos realizados que terminaron hace al menos 30 días y están liquidados.')
+            if count:
+                st.download_button('Exportar eventos cerrados',json.dumps(archive,ensure_ascii=False,indent=2),
+                    file_name=f'calderon-eventos-cerrados-{today()}.json',mime='application/json')
         uploaded=st.file_uploader('Importar respaldo Calderón 2 a una base vacía',type=['json'])
         if uploaded is not None and st.button('Importar respaldo'):
             try:

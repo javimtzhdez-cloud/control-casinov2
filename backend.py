@@ -99,6 +99,13 @@ class InsufficientStaff(ValueError):
     def __init__(self,role,event_id,message):
         super().__init__(message);self.role=role;self.event_id=str(event_id)
 
+STATE_CHARACTER_LIMIT=8_000_000
+
+
+def state_character_count(data):
+    return len(json.dumps(data,ensure_ascii=False))
+
+
 def empty_state(): return {'version':2,'personnel':[],'events':[],'assignments':[],'staffPayments':[]}
 
 def validate(raw, now=None):
@@ -106,7 +113,7 @@ def validate(raw, now=None):
     now=supplied_now or today()
     clock=datetime.combine(now,datetime.max.time()) if supplied_now else datetime.now(ZoneInfo('America/Mexico_City')).replace(tzinfo=None)
     if not isinstance(raw,dict) or raw.get('version')!=2: raise ValueError('Respaldo incompatible: se necesita la versión Calderón 2.')
-    if len(json.dumps(raw,ensure_ascii=False))>8_000_000: raise ValueError('Datos demasiado grandes.')
+    if state_character_count(raw)>STATE_CHARACTER_LIMIT: raise ValueError('Datos demasiado grandes.')
     out=empty_state();seen=set()
     def take_id(row):
         i=identifier(row.get('id'))
@@ -503,6 +510,33 @@ def deliver_envelope(snapshot, person_id, week, reference=None):
                 'date':str(reference),'amount':job['balance'],'method':'Efectivo'})
     return validate(data)
 
+
+
+def closed_events_export(data, reference=None):
+    """Respaldo Calderón 2 de eventos antiguos liquidados y sus registros asociados."""
+    cutoff=(reference or today())-timedelta(days=30)
+    paid={}
+    for payment in data['staffPayments']:
+        key=payment['assignmentId']
+        paid[key]=paid.get(key,0)+payment['amount']
+    unpaid_events={shift['eventId'] for shift in data['assignments']
+        if shift.get('attended',True) and shift['payCents']>paid.get(shift['id'],0)}
+    result=empty_state()
+    for event in data['events']:
+        if not event['completed'] or event['endDate']>str(cutoff) or event['id'] in unpaid_events:
+            continue
+        price=pricing(event['details'])
+        if price is None or price['total']!=sum(payment['amount'] for payment in event['payments']):
+            continue
+        result['events'].append(event)
+    event_ids={event['id'] for event in result['events']}
+    result['assignments']=[shift for shift in data['assignments'] if shift['eventId'] in event_ids]
+    shift_ids={shift['id'] for shift in result['assignments']}
+    person_ids={shift['personId'] for shift in result['assignments']}
+    person_ids.update(person for shift in result['assignments'] for person in shift.get('replacedPersonIds',[]))
+    result['personnel']=[person for person in data['personnel'] if person['id'] in person_ids]
+    result['staffPayments']=[payment for payment in data['staffPayments'] if payment['assignmentId'] in shift_ids]
+    return deepcopy(result)
 
 def envelope_groups(data,reference=None):
     """Un solo sobre por persona: último salón donde trabaja esta semana."""
