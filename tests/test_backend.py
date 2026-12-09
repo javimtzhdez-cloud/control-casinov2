@@ -853,3 +853,26 @@ def test_switching_event_staffing_mode_resets_the_plan_but_keeps_existing_turns(
     validated=validate(state)
     assert validated['events'][0]['staffing']==[]
     assert validated['assignments']==state['assignments']
+
+
+def test_staffing_prioritizes_three_specialists_then_bar_and_cleaning_backups():
+    state=staff_scenario(20,4,casinos=4)
+    masters=[person for person in state['personnel'] if person['role']=='Maestro de ceremonias']
+    state['personnel'].remove(masters.pop())
+    bar=next(person for person in state['personnel'] if person['role']=='Barra')
+    bar['roles']=['Barra','Maestro de ceremonias']
+    cleaning=dict(id='cleaning_backup',name='Personal flexible',role='Baños',roles=['Baños','Barra'],casino='Regina')
+    state['personnel'].append(cleaning)
+    for event in state['events']:
+        next(need for need in event['staffing'] if need['role']=='Baños')['count']=1
+    early_cleaning_event=state['events'][0]['id']
+    state=assign_auto(state,early_cleaning_event,'Baños',1,PAY_RATES['Baños'])
+    prepared=prepare_envelopes(state,'2026-11-23')
+    shifts=prepared['assignments']
+    assert {shift['personId'] for shift in shifts if shift['role']=='Maestro de ceremonias'}=={
+        bar['id'],*(person['id'] for person in masters),
+    }
+    assert sum(shift['role']=='Barra' for shift in shifts)==8
+    assert [shift['role'] for shift in shifts if shift['personId']==cleaning['id']]==['Barra']
+    assert len({shift['personId'] for shift in shifts})==len(shifts)
+    assert prepare_envelopes(prepared,'2026-11-23')==prepared
