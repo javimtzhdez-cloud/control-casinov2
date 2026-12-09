@@ -36,6 +36,12 @@ El administrador puede descargar el JSON completo en **Respaldo de la base**. Ah
 
 En los guardados debe aparecer **Guardado** en la cabecera. Si aparece un conflicto entre sesiones, la aplicación carga los datos actuales y rechaza el cambio que partía de una versión anterior; revisa y repite esa operación. Si se pierde la conexión al confirmar, pulsa **Actualizar** antes de repetir un cobro.
 
+## Agregar eventos o personal a una base con registros
+
+Como administrador, entra a **Respaldo de la base → Cargar eventos y personal desde un archivo** y carga un JSON Calderón 2 sin asignaciones ni pagos. La vista previa indica qué registros se agregarán y cuáles se omitirán por coincidencia de nombres o por ocupar un horario sin las seis horas de limpieza. Los registros existentes quedan intactos. **Importar respaldo** se reserva para restaurar una base vacía.
+
+Para dejar activos sólo los del archivo, activa **Sustituir los eventos y el personal activos**, revisa las cantidades y confirma. La operación conserva las tarifas y guarda el estado anterior completo (incluidos turnos y pagos) en **Archivo histórico** antes de cambiar los registros activos.
+
 ## Recorrido recomendado para probar
 
 ### 1. Personal

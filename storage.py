@@ -4,9 +4,9 @@ from threading import RLock
 from contextlib import contextmanager
 import json
 if __package__:
-    from .backend import empty_state, validate, assign_auto, uid, extract_closed_events, today
+    from .backend import empty_state, validate, assign_auto, uid, extract_closed_events, prepare_directory_replacement, today
 else:
-    from backend import empty_state, validate, assign_auto, uid, extract_closed_events, today
+    from backend import empty_state, validate, assign_auto, uid, extract_closed_events, prepare_directory_replacement, today
 
 class Conflict(ValueError): pass
 
@@ -104,6 +104,24 @@ class PostgresStore:
             c.execute('UPDATE calderon_v2.state SET payload=%s,revision=%s WHERE id=1',(Jsonb(active),revision+1))
             c.execute('INSERT INTO calderon_v2.requests(id,actor,revision) VALUES (%s,%s,%s)',('archivo_'+key,actor,revision+1))
             return active,revision+1
+
+    def replace_directory(self, raw, expected, request_id, actor):
+        from psycopg.types.json import Jsonb
+        with self.connect() as c:
+            current,revision=c.execute('SELECT payload,revision FROM calderon_v2.state WHERE id=1 FOR UPDATE').fetchone()
+            if c.execute('SELECT 1 FROM calderon_v2.requests WHERE id=%s',(request_id,)).fetchone():
+                return current,revision
+            if expected!=revision:
+                raise Conflict('La base cambió antes de poder sustituir los registros.')
+            candidate=prepare_directory_replacement(current,raw)
+            if candidate==current:
+                return current,revision
+            backup_id='sustitucion_'+uid()
+            c.execute('INSERT INTO calderon_v2.event_archive(id,archived_on,event_count,payload) VALUES (%s,%s,%s,%s)',
+                      (backup_id,today(),len(current['events']),Jsonb(current)))
+            c.execute('UPDATE calderon_v2.state SET payload=%s,revision=%s WHERE id=1',(Jsonb(candidate),revision+1))
+            c.execute('INSERT INTO calderon_v2.requests(id,actor,revision) VALUES (%s,%s,%s)',(request_id,actor,revision+1))
+        return candidate,revision+1
 
     def list_archives(self):
         with self.connect() as c:

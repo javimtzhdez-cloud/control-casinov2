@@ -237,16 +237,58 @@ if is_admin or mode=='pruebas':
                 archives=store.list_archives()
                 if archives:
                     choice=st.selectbox('Archivo histórico',range(len(archives)),
-                        format_func=lambda i:f'{archives[i][1]} · {archives[i][2]} eventos · {archives[i][0][:8]}',
+                        format_func=lambda i:f'{archives[i][1]} · {archives[i][2]} eventos · {archives[i][0][-8:]}',
                         index=None,placeholder='Elige un lote para descargar')
                     if choice is not None:
                         archive_id,day,_=archives[choice]
                         historic=store.read_archive(archive_id)
                         if historic is not None:
                             st.download_button('Descargar archivo histórico',json.dumps(historic,ensure_ascii=False,indent=2),
-                                file_name=f'calderon-historico-{day}-{archive_id[:8]}.json',mime='application/json')
+                                file_name=f'calderon-historico-{day}-{archive_id[-8:]}.json',mime='application/json')
             except Exception:
                 st.warning('No se pudo cargar el historial de archivos.')
+        if is_admin:
+            st.divider()
+            st.markdown('**Cargar eventos y personal desde un archivo**')
+            replace=st.checkbox('Sustituir los eventos y el personal activos',key='replace_directory')
+            if replace:
+                st.caption('El calendario, el personal, los turnos y los pagos actuales pasan al Archivo histórico. Se conservan las tarifas y la configuración.')
+            else:
+                st.caption('Se agregan los registros nuevos. Los existentes, los posibles duplicados y los horarios en conflicto se conservan sin cambios.')
+            batch=st.file_uploader('Archivo JSON de eventos y personal',type=['json'],key='directory_import_file')
+            if batch is not None:
+                try:
+                    batch_data=json.loads(batch.getvalue())
+                    if replace:
+                        candidate=rules.prepare_directory_replacement(snapshot,batch_data)
+                        events,people=len(candidate['events']),len(candidate['personnel'])
+                        st.write(f'Quedarán activos **{events} eventos** y **{people} personas**.')
+                        st.write(f'Pasarán al respaldo **{len(snapshot["events"])} eventos** y **{len(snapshot["personnel"])} personas**, con sus turnos y pagos.')
+                        confirmed=st.checkbox('Confirmo la sustitución y el respaldo de los registros anteriores',
+                                             key='confirm_directory_'+str(revision)+'_'+hashlib.sha256(batch.getvalue()).hexdigest())
+                        if st.button('Respaldar y sustituir registros',disabled=not confirmed or candidate==snapshot):
+                            store.replace_directory(batch_data,revision,'sustituir_'+str(revision)+'_'+hashlib.sha256(batch.getvalue()).hexdigest(),actor)
+                            st.session_state['ui_epoch']=st.session_state.get('ui_epoch',0)+1
+                            st.session_state['directory_import_result']=f'Quedaron activos {events} eventos y {people} personas. Los registros anteriores se conservaron en el Archivo histórico.'
+                            st.rerun()
+                    else:
+                        candidate,summary=rules.prepare_directory_import(snapshot,batch_data)
+                        events,people=summary['eventsAdded'],summary['personnelAdded']
+                        st.write(f'Listos para agregar: **{events} eventos** y **{people} personas**.')
+                        if summary['review']:
+                            st.caption('Estos registros se omitirán. Puedes revisar las coincidencias en el directorio o calendario.')
+                            st.dataframe(summary['review'],hide_index=True)
+                        if st.button('Agregar registros nuevos',disabled=not (events or people)):
+                            store.save(candidate,revision,'directory_import_'+rules.uid(),actor)
+                            st.session_state['directory_import_result']=f'Se agregaron {events} eventos y {people} personas.'
+                            st.rerun()
+                except Conflict:
+                    st.error('La base cambió en otra sesión. Revisa la lista antes de volver a intentar.')
+                except (ValueError,TypeError,KeyError) as error:
+                    st.error(str(error) if isinstance(error,ValueError) else 'Usa un archivo JSON de Calderón sin asignaciones ni pagos.')
+                except Exception:
+                    st.error('No se pudo confirmar la carga. Actualiza y revisa los registros antes de repetir.')
+            if saved_import:=st.session_state.pop('directory_import_result',None):st.success(saved_import)
         uploaded=st.file_uploader('Importar respaldo Calderón 2 a una base vacía',type=['json'])
         if uploaded is not None and st.button('Importar respaldo'):
             try:

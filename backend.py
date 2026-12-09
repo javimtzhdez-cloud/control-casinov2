@@ -7,6 +7,7 @@ from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from zoneinfo import ZoneInfo
 from uuid import uuid4
+from unicodedata import normalize, combining
 import json
 import re
 
@@ -261,6 +262,68 @@ def validate(raw, now=None):
         out['preparedEnvelopes']=[{'personId':identifier(item['personId']),'week':iso(item['week']),
             'signature':text(item['signature'],3000)} for item in prepared]
     return out
+
+
+def prepare_directory_import(snapshot, raw_import):
+    """Previsualiza una carga aditiva de personal y eventos, sin cambiar registros existentes."""
+    data=validate(snapshot)
+    incoming=validate(raw_import)
+    if incoming['assignments'] or incoming['staffPayments'] or any(e['payments'] or e['completed'] for e in incoming['events']):
+        raise ValueError('Esta carga sólo acepta personal y eventos sin turnos ni pagos. Usa Importar respaldo para restaurar el historial.')
+    def name_key(value):
+        return tuple(re.findall(r'[^\W_]+',''.join(c for c in normalize('NFKD',value.casefold()) if not combining(c))))
+    def abbreviated(key):
+        return re.sub(r'(.)\1+',r'\1',key[0]) if key else ''
+    def schedule_key(event):
+        return (event['casinoId'],event['startDate'],event['startTime'],event['endDate'],event['endTime'])
+    def conflicts(a,b):
+        if a['casinoId']!=b['casinoId']:return False
+        begin=lambda event:datetime.fromisoformat(event['startDate']+'T'+event['startTime'])
+        end=lambda event:datetime.fromisoformat(event['endDate']+'T'+event['endTime'])
+        gap=timedelta(hours=6)
+        return begin(a)<end(b)+gap and begin(b)<end(a)+gap
+
+    result={'personnelAdded':0,'eventsAdded':0,'review':[]}
+    existing_ids={person['id'] for person in data['personnel']}
+    for person in incoming['personnel']:
+        key=name_key(person['name'])
+        matching=[]
+        for existing in data['personnel']:
+            other=name_key(existing['name'])
+            if key==other or (existing['id'] in existing_ids and key and other
+                              and (len(key)==1 or len(other)==1) and abbreviated(key)==abbreviated(other)):
+                matching.append(existing['name'])
+        if matching:
+            result['review'].append({'Registro':person['name'],'Motivo':'Ya registrado o posible coincidencia: '+', '.join(matching)})
+        else:
+            data['personnel'].append({**person,'id':uid()})
+            result['personnelAdded']+=1
+
+    for event in sorted(incoming['events'],key=schedule_key):
+        title=f"{event['name']} ({event['startDate']} {event['startTime']})"
+        same=next((e for e in data['events'] if schedule_key(e)==schedule_key(event)),None)
+        if same:
+            result['review'].append({'Registro':title,'Motivo':'Ese salón y horario ya existen: '+same['name']})
+            continue
+        clash=next((e for e in data['events'] if conflicts(e,event)),None)
+        if clash:
+            result['review'].append({'Registro':title,'Motivo':f"No deja 6 horas de separación con {clash['name']} ({clash['startDate']} {clash['startTime']})."})
+            continue
+        data['events'].append({**event,'id':uid()})
+        result['eventsAdded']+=1
+    return validate(data),result
+
+def prepare_directory_replacement(snapshot, raw_import):
+    """Prepara el nuevo calendario y directorio, conservando la configuración de la app."""
+    incoming=validate(raw_import)
+    if not incoming['events'] or not incoming['personnel'] or incoming.get('preparedEnvelopes'):
+        raise ValueError('La nueva agenda necesita eventos y personal, sin sobres preparados.')
+    _,summary=prepare_directory_import(empty_state(),incoming)
+    if summary['review']:
+        raise ValueError('El archivo contiene duplicados o cruces: '+summary['review'][0]['Motivo'])
+    settings={key:snapshot[key] for key in ('payRates','archiveEnabled') if key in snapshot}
+    return validate({**empty_state(),'events':incoming['events'],'personnel':incoming['personnel'],**settings})
+
 
 def replace_staff(snapshot,event_id,assignment_id,person_id):
     data=validate(snapshot)

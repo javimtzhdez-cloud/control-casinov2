@@ -718,3 +718,50 @@ def test_configured_role_rates_apply_only_to_new_shifts_and_survive_a_replacemen
         changed=replace_staff(data,first['eventId'],first['id'],'suplente')
         row=next(r for r in payment_envelopes(changed) if r['person']['id']=='suplente')
         assert row['amount']==25000
+
+
+def test_directory_import_preserves_existing_records_and_skips_duplicates_and_conflicts():
+    from backend import prepare_directory_import
+    existing=empty_state()
+    existing['personnel']=[dict(id='staff_1',name='Áron',role='Garrotero',casino='Esmeralda')]
+    existing['events']=[event_on('2026-12-11','18:00',1,name='Reserva vigente')]
+    incoming=empty_state()
+    incoming['personnel']=[dict(id='other_1',name='Aaron Pérez',role='Mesero',casino='Regina'),
+                          dict(id='other_2',name='Rosa Núñez',role='Cocina',casino='Sophia')]
+    incoming['events']=[event_on('2026-12-11','15:00',1,name='Posada en conflicto'),
+                        event_on('2026-12-11','20:00',2,name='Evento nuevo')]
+    existing=validate(existing)
+    before=deepcopy(existing)
+    merged,report=prepare_directory_import(existing,incoming)
+    assert existing==before
+    assert report['eventsAdded']==report['personnelAdded']==1
+    assert len(report['review'])==2
+    assert merged['personnel'][0]==before['personnel'][0]
+    assert merged['events'][0]==before['events'][0]
+    assert {event['name'] for event in merged['events']}=={'Reserva vigente','Evento nuevo'}
+    repeated,report=prepare_directory_import(merged,incoming)
+    assert repeated==merged
+    assert report['eventsAdded']==report['personnelAdded']==0
+
+
+
+def test_directory_replacement_keeps_settings_and_rejects_a_conflicting_batch():
+    from backend import prepare_directory_replacement
+    old=empty_state()
+    old['personnel']=[dict(id='old_person',name='Ana Torres',role='Cocina',casino='Regina')]
+    old['events']=[event_on('2026-12-11','18:00',1,name='Evento anterior')]
+    old['payRates']={'Cocina':80000}
+    old['archiveEnabled']=True
+    batch=empty_state()
+    batch['personnel']=[dict(id='new_person',name='Ana Torres',role='DJ',casino='Sophia'),
+                        dict(id='new_short',name='Ana',role='Cocina',casino='Sophia')]
+    batch['events']=[event_on('2026-12-11','15:00',1,name='Posada')]
+    replacement=prepare_directory_replacement(old,batch)
+    assert [event['name'] for event in replacement['events']]==['Posada']
+    assert [person['role'] for person in replacement['personnel']]==['DJ','Cocina']
+    assert replacement['payRates']==old['payRates']
+    assert replacement['archiveEnabled']
+    assert old['events'][0]['name']=='Evento anterior'
+    batch['events'].append(event_on('2026-12-11','18:00',1,name='En conflicto'))
+    with pytest.raises(ValueError,match='6 horas'):
+        prepare_directory_replacement(old,batch)
