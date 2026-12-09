@@ -15,6 +15,11 @@ with simulation_clock(req.get('simulationDate')):
     try:
         if cmd['revision']!=rev:raise ValueError('Conflicto de revisión')
         if cmd['type']=='save':state=validate(cmd['snapshot']);rev+=1
+        elif cmd['type']=='save_event':
+            candidate=json.loads(json.dumps(state))
+            event=next(e for e in candidate['events'] if e['id']==cmd['eventId'])
+            event.update(cmd['event'])
+            state=validate(candidate);rev+=1
         elif cmd['type']=='auto_assign':state=assign_auto(state,cmd['eventId'],cmd['role'],cmd['count'],cmd['payCents']);rev+=1
         elif cmd['type']=='prepare_envelopes':state=remember_prepared_envelopes(prepare_envelopes(state));rev+=1
         elif cmd['type']=='replace_staff':state=replace_staff(state,cmd['eventId'],cmd['assignmentId'],cmd['personId']);rev+=1

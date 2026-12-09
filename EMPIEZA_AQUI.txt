@@ -29,13 +29,6 @@ Actualiza el sobre antes de entregarlo al terminar el último turno.
 El contrato es un borrador para revisión y firma. Completa los datos
 pendientes y revisa su contenido y registro antes de usarlo con clientes.
 
-Sin Secrets la app abre en MODO PRUEBAS con datos ficticios de sesión.
+Sin Secrets la app abre en MODO PRUEBAS, con una sesión nueva vacía.
 Con Secrets conserva la configuración de tu base compartida.
 README.md explica los recorridos de prueba y el almacenamiento.
-
-PRUEBA CON LA HOJA DE DICIEMBRE
-Activa arriba Probar sobres con los eventos de diciembre.
-Pulsa Preparar sobres de esta semana y abre Anakai para ver a Javier.
-Avanza el día simulado y marca los eventos como realizados para
-probar la entrega de los sobres. Desactiva la prueba para volver a
-tus datos anteriores. El ejemplo anterior sigue en el selector.

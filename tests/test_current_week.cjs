@@ -4,7 +4,7 @@ function scenario(removeKitchen){
  const dom=new JSDOM('<div id="host"></div>',{runScripts:'dangerously',url:'https://week.invalid'}),w=dom.window;
  const root=w.document.querySelector('#host').attachShadow({mode:'open'});root.innerHTML=fs.readFileSync(project+'/ui.html','utf8');
  w.eval(fs.readFileSync(project+'/ui.js','utf8').replace('export default function','window.mount=function'));
- const script=`import json\nfrom backend import *\ns=envelope_demo_data()\ne=s['events'][0];e.update(startDate='2026-12-06',endDate='2026-12-06',completed=False)\ns['events']=[e];s['assignments']=[]\n${removeKitchen?"s['personnel']=[p for p in s['personnel'] if p['role']!='Cocina']":""}\nprint(json.dumps(dict(snapshot=s,revision=0,today='2026-12-05',initialPage='pagos',rates=PAY_RATES,mode='pruebas',reply=None)))`;
+ const script=`import json\nfrom backend import *;from tests.fixtures import envelope_demo_data,replacement_case_data\ns=envelope_demo_data()\ne=s['events'][0];e.update(startDate='2026-12-06',endDate='2026-12-06',completed=False)\ns['events']=[e];s['assignments']=[]\n${removeKitchen?"s['personnel']=[p for p in s['personnel'] if p['role']!='Cocina']":""}\nprint(json.dumps(dict(snapshot=s,revision=0,today='2026-12-05',initialPage='pagos',rates=PAY_RATES,mode='pruebas',reply=None)))`;
  const seed=spawnSync('python',['-c',script],{encoding:'utf8',env:{...process.env,PYTHONPATH:project}});assert.equal(seed.status,0,seed.stderr);
  let data=JSON.parse(seed.stdout),pending=[];
  function render(){w.mount({parentElement:root,data,setTriggerValue:(key,value)=>pending.push(value)});}
@@ -23,40 +23,40 @@ function scenario(removeKitchen){
 scenario(false);scenario(true);process.stdout.write('OK: evento mañana → equipo de esta semana → sobres previstos sin habilitar el pago futuro; falta de Cocina visible junto al botón, sin guardado parcial.\n');
 
 
-function rosterCalendarAndReplacement(){
+function calendarAndReplacement(){
  const dom=new JSDOM('<div id="host"></div>',{runScripts:'dangerously',url:'https://week.invalid'}),w=dom.window;
  const root=w.document.querySelector('#host').attachShadow({mode:'open'});root.innerHTML=fs.readFileSync(project+'/ui.html','utf8');
  w.eval(fs.readFileSync(project+'/ui.js','utf8').replace('export default function','window.mount=function'));
- const seed=spawnSync('python',['-c',"import json;from backend import *;print(json.dumps(dict(snapshot=roster_demo_data(),revision=0,today='2026-12-08',initialPage='disponibilidad',rates=PAY_RATES)))"],{encoding:'utf8',env:{...process.env,PYTHONPATH:project}});
+ const seed=spawnSync('python',['-c',"import json;from backend import *;from tests.fixtures import envelope_demo_data,replacement_case_data;print(json.dumps(dict(snapshot=replacement_case_data(),revision=0,today='2026-12-08',initialPage='disponibilidad',rates=PAY_RATES)))"],{encoding:'utf8',env:{...process.env,PYTHONPATH:project}});
  assert.equal(seed.status,0,seed.stderr);
  let data=JSON.parse(seed.stdout),pending=[];
  const mount=()=>w.mount({parentElement:root,data,setTriggerValue:(_,command)=>pending.push(command)});
  mount();
  const sophia=root.querySelector('#oc-casino-2'),anakai=root.querySelector('#oc-casino-3');
  sophia.querySelector('[data-date="2026-12-10"]').click();
- assert.match(sophia.querySelector('.oc-selection').textContent,/día anterior.*Ocupado hasta las 2:00 a. m./);
+ assert.match(sophia.querySelector('.oc-selection').textContent,/día anterior.*Ocupado hasta las 1:30 a. m./);
  assert.equal(sophia.querySelectorAll('.oc-event-snippet').length,2);
  root.querySelector('[data-oc-page="eventos"]').click();
  assert.equal(sophia.querySelectorAll('.oc-event-result').length,1);
- assert.match(sophia.querySelector('.oc-event-result').textContent,/3:00 p. m. — 8:00 p. m./);
+ assert.match(sophia.querySelector('.oc-event-result').textContent,/2:30 p. m. — 7:30 p. m./);
  anakai.querySelector('[data-date="2026-12-12"]').click();
  assert.equal(anakai.querySelectorAll('.oc-event-result').length,1);
- assert.match(anakai.querySelector('.oc-event-result').textContent,/4:00 p. m. — 9:00 p. m./);
+ assert.match(anakai.querySelector('.oc-event-result').textContent,/4:30 p. m. — 9:30 p. m./);
  root.querySelector('[data-oc-page="disponibilidad"]').click();
- assert.match(anakai.querySelector('.oc-selection').textContent,/día anterior.*Ocupado hasta las 2:00 a. m./);
+ assert.match(anakai.querySelector('.oc-selection').textContent,/día anterior.*Ocupado hasta las 12:30 a. m./);
  assert.equal(pending.length,0);
  root.querySelector('[data-oc-page="personal"]').click();
  const form=root.querySelector('#oc-replacement-form');
  const pick=(select,value)=>{select.value=value;select.dispatchEvent(new w.Event('change'));};
- const javier=data.snapshot.personnel.find(p=>p.name==='Javier Martinez');
- const ernesto=data.snapshot.personnel.find(p=>p.name==='Ernesto Gonzalez');
- const shift=data.snapshot.assignments.find(a=>a.personId===javier.id&&a.eventId==='roster_demo_01');
+ const titular=data.snapshot.personnel.find(p=>p.name==='Persona titular');
+ const suplente=data.snapshot.personnel.find(p=>p.name==='Persona suplente');
+ const shift=data.snapshot.assignments.find(a=>a.personId===titular.id&&a.eventId==='primer_evento');
  pick(form.elements.evento,shift.eventId);
  pick(form.elements.saliente,shift.id);
- assert.ok([...form.elements.reemplazo.options].some(o=>o.value===ernesto.id));
- assert.ok(![...form.elements.reemplazo.options].some(o=>o.value===javier.id));
- pick(form.elements.reemplazo,ernesto.id);
- assert.match(form.querySelector('textarea').value,/Ernesto Gonzalez.*Sophia.*Limpieza/);
+ assert.ok([...form.elements.reemplazo.options].some(o=>o.value===suplente.id));
+ assert.ok(![...form.elements.reemplazo.options].some(o=>o.value===titular.id));
+ pick(form.elements.reemplazo,suplente.id);
+ assert.match(form.querySelector('textarea').value,/Persona suplente.*Sophia.*Limpieza/);
  assert.equal(pending.length,0);
  form.dispatchEvent(new w.Event('submit',{cancelable:true}));
  assert.equal(pending.length,1);
@@ -65,9 +65,9 @@ function rosterCalendarAndReplacement(){
  const response=JSON.parse(rpc.stdout);
  assert.equal(response.reply.ok,true,response.reply.message);
  data={...data,snapshot:response.state,revision:response.revision,reply:response.reply};mount();
- assert.equal(data.snapshot.assignments.find(a=>a.personId===ernesto.id&&a.eventId===shift.eventId).payCents,shift.payCents);
- assert.ok(!data.snapshot.assignments.some(a=>a.personId===javier.id&&a.eventId===shift.eventId));
+ assert.equal(data.snapshot.assignments.find(a=>a.personId===suplente.id&&a.eventId===shift.eventId).payCents,shift.payCents);
+ assert.ok(!data.snapshot.assignments.some(a=>a.personId===titular.id&&a.eventId===shift.eventId));
  assert.match(form.querySelector('textarea').value,/Te asignamos este turno/);
  w.close();
 }
-rosterCalendarAndReplacement();
+calendarAndReplacement();

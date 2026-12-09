@@ -10,6 +10,8 @@ from storage import MemoryStore,Conflict
 from printing import envelope_pdf
 
 
+from tests.fixtures import demo_data, envelope_demo_data, replacement_case_data, ENVELOPE_DEMO_DAY
+
 def fixture_state(): return demo_data()
 
 def test_demo_validates_and_uses_all_casinos():
@@ -509,27 +511,6 @@ def test_upcoming_notices_have_citation_and_actual_assigned_role():
         assert all(e['assignedRole']=='Maestro de ceremonias' for e in row['upcoming'])
 
 
-def test_default_personnel_uses_sheet_names_multiple_roles_and_casino():
-    s=default_data();assert len(s['personnel'])==51
-    assert not s['events'] and not s['assignments'] and not s['staffPayments']
-    people={p['name']:p for p in s['personnel']}
-    assert people['Luis Real']['role']=='Mesero' and people['Luis Real']['casino']=='Sophia'
-    assert set(people['Javier Martinez']['roles'])=={'Barra','Baños'}
-    assert set(people['Viky']['roles'])=={'Mesero','Barra'}
-    assert people['Cesar Diaz']['role']=='DJ'
-    assert people['Alejandro']['role']=='Poli'
-    assert people['Juan Carlos']['role']=='Poli'
-    assert people['Oscar Figueroa']['role']=='Puerta'
-    assert people['Javier Martinez']['casino']=='Esmeralda'
-    assert people['Lola Gamez']['casino']=='Esmeralda'
-    assert people['Elizabeth Martinez']['casino']=='Sophia'
-    assert {p['casino'] for p in s['personnel']}=={'Esmeralda','Sophia'}
-    assert not any(p['name'].startswith('Personal de prueba') for p in s['personnel'])
-    first_id=s['personnel'][0]['id'];s['personnel'][0]['roles'].append('DJ')
-    assert default_data()['personnel'][0]['roles']==['Maestro de ceremonias']
-    assert default_data()['personnel'][0]['id']==first_id
-
-
 def test_prepare_includes_tomorrow_current_week_and_notices_without_future_pay():
     with simulation_clock('2026-12-05'):
         s=envelope_demo_data();event=s['events'][0]
@@ -571,51 +552,20 @@ def test_optional_staff_can_be_missing_even_when_requested_and_kitchen_can_run_w
     assert prepare_envelopes(result,'2026-11-17')==result
 
 
-def test_vigilante_correction_only_updates_known_seed_cards_and_keeps_turn_history():
-    data=default_data()
-    for person in data['personnel']:
-        if person['name'] in {'Alejandro','Juan Carlos'}:person.update(role='Puerta',roles=['Puerta'])
-    extra=dict(id=uid(),name='Otro de Puerta',role='Puerta',roles=['Puerta'],casino='Sophia',active=True)
-    data['personnel'].append(extra)
-    before=deepcopy(data)
-    result=correct_vigilante_roles(data)
-    assert data==before
-    assert sum(p['role']=='Poli' for p in result['personnel'])==2
-    assert next(p for p in result['personnel'] if p['id']==extra['id'])==extra
-    assert result['assignments']==before['assignments']
-    assert correct_vigilante_roles(result)==result
-
-
-def test_predefined_sheet_covers_all_mandatory_roles_for_a_tomorrow_event():
-    with simulation_clock('2026-12-05'):
-        data=default_data();event=event_on('2026-12-06');event['details']['personas']='100'
-        data['events']=[event]
-        out=prepare_envelopes(data,'2026-12-05')
-        shifts=out['assignments']
-        assert sum(a['role']=='Poli' for a in shifts)==1
-        assert sum(a['role']=='Puerta' for a in shifts)==1
-        assert all(a['payCents']==30000 for a in shifts if a['role'] in {'Poli','Puerta'})
-        assert not any(row['amount'] for row in envelopes(out,'2026-12-05'))
-        assert len(weekly_notices(out,'2026-12-05'))==len(shifts)
-
-
-def test_roster_envelope_prepares_javier_pays_after_last_shift_and_respects_attendance():
-    from backend import roster_demo_data, payment_envelopes, deliver_envelope, remember_prepared_envelopes, simulation_clock
-    data=roster_demo_data()
+def test_envelope_pays_after_last_shift_and_respects_attendance():
+    from backend import payment_envelopes, deliver_envelope, remember_prepared_envelopes, simulation_clock
+    data=replacement_case_data()
     data=remember_prepared_envelopes(data,'2026-12-08')
-    javier=next(p for p in data['personnel'] if p['name']=='Javier Martinez')
+    javier=next(p for p in data['personnel'] if p['name']=='Persona titular')
     def envelope(snapshot):
         return next(r for r in payment_envelopes(snapshot,'2026-12-12') if r['person']['id']==javier['id'])
-    assert len(data['events'])==16
-    next_week=[e for e in data['events'] if e['startDate']>='2026-12-14']
-    assert len(next_week)==5 and {e['casinoId'] for e in next_week}=={1,2,3}
     row=envelope(data)
-    assert (row['amount'],row['delivery'],row['deliveryEvent']['endTime'],row['deliveryCasinoId'])==(110000,'2026-12-12','21:00',3)
+    assert (row['amount'],row['delivery'],row['deliveryEvent']['endTime'],row['deliveryCasinoId'])==(110000,'2026-12-12','21:30',3)
     assert [j['assignment']['role'] for j in row['jobs']]==['Baños','Barra','Baños','Baños']
     assert row['next']['startDate']=='2026-12-17'
     assert not row['ready']
-    first=next(r for r in payment_envelopes(data,'2026-12-08') if r['person']['id']=='roster_demo_solo')
-    assert (len(first['jobs']),first['amount'],first['delivery'],first['deliveryEvent']['endTime'])==(1,50000,'2026-12-10','02:00')
+    first=next(r for r in payment_envelopes(data,'2026-12-08') if r['person']['id']=='primer_turno')
+    assert (len(first['jobs']),first['amount'],first['delivery'],first['deliveryEvent']['endTime'])==(1,50000,'2026-12-10','01:30')
     assert not first['ready']
     with simulation_clock('2026-12-11'):
         with pytest.raises(ValueError,match='Confirma'):deliver_envelope(data,javier['id'],row['week'])
@@ -633,11 +583,11 @@ def test_roster_envelope_prepares_javier_pays_after_last_shift_and_respects_atte
 
 
 def test_replace_staff_preserves_role_and_recalculates_envelopes_without_attendance():
-    from backend import roster_demo_data, replace_staff, payment_envelopes, simulation_clock
+    from backend import replace_staff, payment_envelopes, simulation_clock
     with simulation_clock('2026-12-08'):
-        data=roster_demo_data()
-        javier=next(p for p in data['personnel'] if p['name']=='Javier Martinez')
-        ernesto=next(p for p in data['personnel'] if p['name']=='Ernesto Gonzalez')
+        data=replacement_case_data()
+        javier=next(p for p in data['personnel'] if p['name']=='Persona titular')
+        ernesto=next(p for p in data['personnel'] if p['name']=='Persona suplente')
         shift=next(a for a in data['assignments'] if a['personId']==javier['id'])
         wrong_role=next(p for p in data['personnel'] if p['role']=='Cocina')
         with pytest.raises(ValueError,match='cubrir este puesto'):

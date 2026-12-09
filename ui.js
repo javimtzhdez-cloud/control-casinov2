@@ -2,7 +2,7 @@ export default function({parentElement,data,setTriggerValue}) {
 const root=parentElement.querySelector('#calderon-design');
   if(root.__calderon){root.__calderon.receive(data,setTriggerValue);return;}
   const bridge={data,emit:setTriggerValue,today:data.today,revision:data.revision,pending:null};
-  const assignments=[];const staffPayments=[];let preparedEnvelopes;
+  const assignments=[];const staffPayments=[];let preparedEnvelopes;let eventAutosave=null;
   function nextKey(){return globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+'_'+Math.random().toString(36).slice(2);}
   const syncbar=document.createElement('div');syncbar.className='oc-syncbar';
   syncbar.innerHTML='<span id="oc-sync-status" role="status">Datos cargados</span><button type="button" class="cursor-interaction">Actualizar</button>';
@@ -33,14 +33,19 @@ const root=parentElement.querySelector('#calderon-design');
     const reply=update.reply;
     if(!reply||reply.id!==bridge.pending)return;
     bridge.pending=null;root.removeAttribute('aria-busy');root.querySelectorAll('main, .oc-header').forEach(el=>{el.inert=false;});
+    const savedEvent=bridge.pendingType==='save_event';
+    if(savedEvent)eventAutosave?.settle(reply);
     const savedNotice=bridge.pendingType==='replace_staff'&&reply.ok?replacementMessage.value:'';
     hydrate(update.snapshot);
     states.forEach(state=>{renderMonth(state);if(state.selected)showDay(state,state.selected);});
     renderPersonnel();
     if(!currentEvent&&!root.querySelector('[data-oc-panel=configurar]').hidden)openPage('eventos');
     if(currentEvent&&root.querySelector('[data-oc-panel=configurar]').hidden===false){
-      if(!reply.ok||reply.refresh)openEvent(currentEventState,currentEvent);
-      else renderStaff();
+      if((!reply.ok&&!savedEvent)||reply.refresh)openEvent(currentEventState,currentEvent);
+      else{
+        if(savedEvent&&reply.ok){titleHeader();renderPayments();}
+        renderStaff();
+      }
     }
     if(!root.querySelector('[data-oc-panel=pagos]').hidden)renderEnvelopes();
     if(!root.querySelector('[data-oc-panel=personal]').hidden)renderStaffTools();
@@ -64,6 +69,7 @@ const root=parentElement.querySelector('#calderon-design');
   const menu=root.querySelector('.oc-nav');
   const routes=[['disponibilidad','Verificar disponibilidad'],['eventos','Lista de eventos'],['personal','Personal'],['pagos','Sobres']];
   function openPage(page){
+    if(page!=='configurar'&&!root.querySelector('[data-oc-panel=configurar]').hidden)eventAutosave?.flush();
     if(root.querySelector('.oc-day-popover'))hideDayPopover();
     panels.forEach(panel=>{panel.hidden=panel.dataset.ocPanel!==page;});
     const activeRoute=page==='configurar'?'eventos':page;
@@ -242,7 +248,7 @@ const root=parentElement.querySelector('#calderon-design');
     form.innerHTML='<label>Nombre del evento<input name="name" type="text" maxlength="120" required placeholder="Nombre del evento"></label>'+
       '<div class="oc-booking-times"><label>Hora de inicio<input name="start" type="time" value="18:00" max="22:00" required></label><label>Hora de fin<input name="end" type="time" value="23:00" readonly required></label></div>'+
       '<label class="oc-nextday"><input name="nextday" type="checkbox" disabled>Termina al día siguiente</label>'+
-      '<p class="oc-calendar-hint" style="margin:0">Duración: 5 horas · Cierre máximo: 3:00 a. m.</p><p class="oc-booking-error" role="alert" hidden></p><div class="oc-booking-actions"><button class="oc-primary oc-small-primary cursor-interaction" type="submit">Guardar evento</button><button class="oc-text-button cursor-interaction" type="button">Cancelar</button></div>';
+      '<p class="oc-calendar-hint" style="margin:0">Duración: 5 horas · Cierre máximo: 3:00 a. m.</p><p class="oc-booking-error" role="alert" hidden></p><div class="oc-booking-actions"><button class="oc-primary oc-small-primary cursor-interaction" type="submit">Publicar evento</button><button class="oc-text-button cursor-interaction" type="button">Cancelar</button></div>';
     const startField=form.querySelector('input[name=start]');
     const endField=form.querySelector('input[name=end]');
     const nextDayField=form.querySelector('input[name=nextday]');
@@ -276,7 +282,7 @@ const root=parentElement.querySelector('#calderon-design');
       else if(state.events.some(e=>spacingConflict(e,start,end)))message='Debe haber al menos 6 horas libres entre el fin de un evento y el inicio del siguiente.';
       if(message){error.textContent=message;error.hidden=false;return;}
       state.events.push({id:nextKey(),name,type:'Evento',startDate:date,startTime,endDate,endTime});
-      renderMonth(state);showDay(state,date);commit('Registrar evento');
+      renderMonth(state);showDay(state,date);commit('Publicar evento');
     });
     area.append(form);
   }
@@ -351,6 +357,7 @@ const root=parentElement.querySelector('#calderon-design');
   }
   root.querySelectorAll('[data-config-tab]').forEach(b=>b.addEventListener('click',()=>setConfigTab(b.dataset.configTab)));
   function openEvent(state,event){
+    eventAutosave?.cancel();
     currentEventState=state;currentEvent=event;event.details=event.details||{};event.payments=event.payments||[];event.totalCents=event.totalCents||0;
     const d=event.details;
     const duration=event.durationHours||5;
@@ -383,7 +390,7 @@ const root=parentElement.querySelector('#calderon-design');
         inputField('Banda de silla','banda','text',d.banda,'maxlength="80"')+inputField('Servilletas','servilletas','text',d.servilletas,'maxlength="80"')+
         selectField('Plato base','plato',menuOptions.plato,d.plato)+selectField('Centro de mesa','centro',menuOptions.centro,d.centro)+
         '<label class="oc-wide-field">Sugerencias<textarea name="sugerencias" maxlength="1500">'+safe(d.sugerencias||'')+'</textarea></label></div></div>'+
-      '<div class="oc-config-bottom oc-contract-actions"><div class="oc-config-bottom-inner"><button type="submit" class="oc-primary oc-small-primary cursor-interaction">Guardar cambios de la ficha</button></div><p class="oc-config-message" id="oc-contract-status" role="status"></p></div></form>'+
+      '<div class="oc-config-bottom oc-contract-actions"><p class="oc-config-message" id="oc-contract-status" role="status">Los cambios se guardan automáticamente.</p></div></form>'+
       '<div data-config-pane="cobros" hidden><div class="oc-config-grid">'+inputField('Total acordado del evento (MXN)','total','number',(event.totalCents/100).toFixed(2),'readonly id="oc-event-total"')+'</div><div id="oc-price-breakdown" class="oc-config-help" aria-live="polite"></div>'+
       '<div class="oc-payment-summary"><div><span>Total</span><strong id="oc-total-value"></strong></div><div><span>Pagado</span><strong id="oc-paid-value"></strong></div><div><span>Saldo pendiente</span><strong id="oc-balance-value"></strong></div></div>'+
       '<p class="oc-payment-caption" id="oc-deposit-value"></p><h3 class="oc-payment-heading">Registrar pago</h3>'+
@@ -395,7 +402,7 @@ const root=parentElement.querySelector('#calderon-design');
       '<div data-config-pane="resumen" hidden><div id="oc-contract-summary"></div></div>';
     const form=root.querySelector('#oc-contract');
     const get=name=>form.elements.namedItem(name);
-    let activePricing=null;
+    let pricingValid=false;
     function pricingData(){
       const data=Object.fromEntries(new FormData(form).entries());
       data.combinar=get('combinar').checked&&!get('combinar').disabled;
@@ -403,11 +410,11 @@ const root=parentElement.querySelector('#calderon-design');
       return data;
     }
     function syncPricing(){
-      activePricing=null;
+      pricingValid=false;
       const live=root.querySelector('#oc-live-price');const breakdown=root.querySelector('#oc-price-breakdown');
       const totalField=root.querySelector('#oc-event-total');const configTotal=root.querySelector('#oc-config-total');
       try{
-        const data=pricingData();const price=pricingFor(data);activePricing=price;
+        const data=pricingData();const price=pricingFor(data);
         totalField.value=(price.total/100).toFixed(2);configTotal.value=totalField.value;
         let html='<div>'+price.count+' personas × '+currency(price.unit)+' = '+currency(price.base)+'</div>';
         price.extras.forEach(extra=>{html+='<div>'+safe(extra.name)+': '+price.count+' × '+currency(extra.unit)+' = '+currency(extra.unit*price.count)+'</div>';});
@@ -415,15 +422,13 @@ const root=parentElement.querySelector('#calderon-design');
         html+='<div><strong>Total calculado: '+currency(price.total)+'</strong></div>';
         breakdown.innerHTML=html;
         if(price.total<paidTotal(event))throw new Error('El nuevo total es menor que lo pagado. Ajusta el número de personas, el precio o los extras antes de guardar.');
-        event.totalCents=price.total;event.pricing=price;
-        ['personas','precioPersona','carne','carne2','salsa','salsa2','guarnicion','guarnicion2','combinar','extraGuarnicion'].forEach(key=>event.details[key]=data[key]??'');
-        event.pricingValid=true;live.classList.remove('oc-price-error');
+        pricingValid=true;live.classList.remove('oc-price-error');
         live.textContent='Base: '+currency(price.base)+' · Extras: '+currency(price.extra)+' · Total: '+currency(price.total);
         root.querySelector('#oc-event-payment button[type=submit]').disabled=price.total===paidTotal(event);
       }catch(error){
-        event.pricingValid=false;live.textContent=error.message;live.classList.add('oc-price-error');
+        live.textContent=error.message;live.classList.add('oc-price-error');
         root.querySelector('#oc-event-payment button[type=submit]').disabled=true;
-        if(!activePricing){totalField.value='';configTotal.value='';breakdown.textContent=error.message;}
+        totalField.value='';configTotal.value='';breakdown.textContent=error.message;
       }
       renderPayments();
     }
@@ -464,37 +469,74 @@ const root=parentElement.querySelector('#calderon-design');
     }
     ['personas','combinar','extraGuarnicion'].forEach(name=>get(name).addEventListener('change',menuConditions));
     get('personas').addEventListener('input',menuConditions);
-    get('precioPersona').addEventListener('input',()=>{activePricing=null;syncPricing();});
-    ['precioPersona','carne','carne2','guarnicion','guarnicion2','salsa','salsa2'].forEach(name=>get(name).addEventListener('change',()=>{activePricing=null;syncPricing();}));
+    get('precioPersona').addEventListener('input',syncPricing);
+    ['precioPersona','carne','carne2','guarnicion','guarnicion2','salsa','salsa2'].forEach(name=>get(name).addEventListener('change',syncPricing));
     menuConditions();
-    form.addEventListener('submit',evt=>{
-      evt.preventDefault();const status=root.querySelector('#oc-contract-status');
+    const saveStatus=root.querySelector('#oc-contract-status');
+    let saveTimer,dirty=false,blocked=false;
+    function showSaveStatus(message,error=false){
+      saveStatus.textContent=message;saveStatus.classList.toggle('is-error',error);
+    }
+    function cancelAutosave(){clearTimeout(saveTimer);}
+    function saveDraft(){
+      cancelAutosave();
+      if(!dirty||blocked)return false;
+      if(bridge.pending){
+        saveTimer=setTimeout(saveDraft,250);
+        return false;
+      }
       try{
-        const draft=Object.fromEntries(new FormData(form).entries());
+        const draft=pricingData();
+        const name=String(draft.titulo||'').trim(),type=String(draft.tipoEvento||'').trim();
+        if(!name)throw new Error('Escribe el título del evento.');
         const count=Number(draft.personas);
-        if(!String(draft.titulo||'').trim())throw new Error('Escribe el título del evento.');
-        if(!Number.isInteger(count)||count<1||count>10000)throw new Error('Indica el número de personas, entre 1 y 10,000.');
+        if(draft.personas&&(!Number.isInteger(count)||count<1||count>10000))throw new Error('Indica entre 1 y 10,000 invitados.');
+        if(draft.precioPersona)toCents(draft.precioPersona);
         const schedule=editedSchedule(draft.fecha,draft.inicio);
         if(schedule.conflict)throw new Error(scheduleConflictMessage(schedule.conflict));
-        const endDate=schedule.endDate;
         if(draft.combinar&&(!draft.carne||!draft.carne2||!draft.salsa||!draft.salsa2||count<200))throw new Error('Para combinar platillos, registra al menos 200 personas y elige las dos carnes y salsas.');
         if(draft.extraGuarnicion&&!draft.guarnicion2)throw new Error('Selecciona la guarnición extra.');
-        const price=pricingFor(pricingData());
-        if(price.total<paidTotal(event))throw new Error('El total no puede ser menor que lo ya pagado.');
-        event.type=String(draft.tipoEvento).trim();event.name=String(draft.titulo).trim();event.startDate=draft.fecha;event.startTime=draft.inicio;event.endDate=endDate;event.endTime=schedule.endTime;
-        draft.combinar=!!get('combinar').checked;draft.extraGuarnicion=!!get('extraGuarnicion').checked;
+        const total=draft.personas&&draft.precioPersona?pricingFor(draft).total:0;
+        if(total<paidTotal(event))throw new Error('El total no puede ser menor que lo ya pagado.');
         if(!draft.combinar){draft.carne2='';draft.salsa2='';}
         if(!draft.extraGuarnicion)draft.guarnicion2='';
-        event.details=draft;event.totalCents=price.total;event.pricing=price;syncPricing();titleHeader();renderMonth(state);
-        status.classList.remove('is-error');status.textContent='Cambios enviados para guardar.';commit('Actualizar ficha de evento');
-      }catch(error){status.classList.add('is-error');status.textContent=error.message;}
-    });
+        dirty=false;
+        showSaveStatus('Guardando cambios…');
+        command('save_event',{eventId:event.id,event:{name,type,startDate:draft.fecha,startTime:draft.inicio,
+          endDate:schedule.endDate,endTime:schedule.endTime,details:draft}});
+        return true;
+      }catch(error){
+        showSaveStatus('Sin guardar: '+error.message,true);
+        return false;
+      }
+    }
+    function scheduleAutosave(){
+      dirty=true;cancelAutosave();
+      if(blocked)return;
+      showSaveStatus('Cambios pendientes…');
+      saveTimer=setTimeout(saveDraft,850);
+    }
+    eventAutosave={
+      cancel:cancelAutosave,flush:saveDraft,
+      permitAction(){
+        if(dirty&&!saveDraft())return false;
+        if(bridge.pending){status('Espera a que termine de guardarse la ficha.');return false;}
+        return !blocked;
+      },
+      settle(reply){
+        blocked=!reply.ok&&!!reply.conflict;
+        showSaveStatus(reply.ok?'Cambios guardados.':'Sin guardar: '+reply.message,!reply.ok);
+      },
+    };
+    form.addEventListener('input',scheduleAutosave);
+    form.addEventListener('change',scheduleAutosave);
+    form.addEventListener('submit',evt=>{evt.preventDefault();saveDraft();});
     root.querySelector('#oc-event-payment').addEventListener('submit',evt=>{
-      evt.preventDefault();const paymentForm=evt.currentTarget;const status=root.querySelector('#oc-payment-status');
+      evt.preventDefault();if(!eventAutosave.permitAction())return;const paymentForm=evt.currentTarget;const status=root.querySelector('#oc-payment-status');
       try{
         const data=Object.fromEntries(new FormData(paymentForm).entries());
         const price=pricingFor(pricingData());
-        if(!event.pricingValid||price.total<paidTotal(event))throw new Error('Revisa el cálculo del evento antes de registrar un pago.');
+        if(!pricingValid||price.total<paidTotal(event))throw new Error('Revisa el cálculo del evento antes de registrar un pago.');
         const total=price.total;const amount=toCents(data.importe);const paid=paidTotal(event);const balance=total-paid;
         if(total<=0)throw new Error('Primero indica el total acordado del evento.');
         if(amount<=0||amount>balance)throw new Error('El importe debe ser mayor a cero y no superar el saldo.');
@@ -600,11 +642,11 @@ const root=parentElement.querySelector('#calderon-design');
   function mountStaff(){
     const pane=root.querySelector('[data-config-pane=datos]');
     const box=document.createElement('div');box.className='oc-config-note';
-    box.innerHTML='<button type="button" id="oc-download-contract" class="oc-primary oc-small-primary">Descargar contrato PDF</button> <a id="oc-ready-contract" hidden class="oc-text-button">Descargar contrato preparado</a><p class="oc-config-help">El PDF usa la ficha guardada, el menú, mobiliario, total y apartado registrados. Guarda los cambios antes de descargarlo. Incluye condiciones para revisar y completar antes de firmar.</p><button type="button" id="oc-change-event-staff" class="oc-text-button">Cambiar personal</button> <button type="button" id="oc-mark-completed" class="oc-text-button">Confirmar evento realizado</button><p class="oc-config-help">Marca el evento como realizado al terminar. Se pagan automáticamente los turnos del equipo asignado.</p>';
+    box.innerHTML='<button type="button" id="oc-download-contract" class="oc-primary oc-small-primary">Descargar contrato PDF</button> <a id="oc-ready-contract" hidden class="oc-text-button">Descargar contrato preparado</a><p class="oc-config-help">El PDF usa la ficha guardada, el menú, mobiliario, total y apartado registrados. Los cambios válidos de la ficha se guardan automáticamente. Incluye condiciones para revisar y completar antes de firmar.</p><button type="button" id="oc-change-event-staff" class="oc-text-button">Cambiar personal</button> <button type="button" id="oc-mark-completed" class="oc-text-button">Confirmar evento realizado</button><p class="oc-config-help">Marca el evento como realizado al terminar. Se pagan automáticamente los turnos del equipo asignado.</p>';
     const staffingInfo=document.createElement('p');staffingInfo.id='oc-required-staff';staffingInfo.className='oc-config-help';const guestsField=root.querySelector('#oc-contract').elements.personas;
     function updateStaffingInfo(){const req=requiredStaff({details:{personas:guestsField.value}});staffingInfo.textContent=Number(guestsField.value)>0?'Equipo obligatorio: 1 Cocina · 2 Barra · 1 Garrotero · 1 DJ · 1 Maestro de ceremonias · '+req.Mesero+' meseros para '+req.tables+' mesas de hasta 10 personas. Ningún mesero atenderá más de 3 mesas.':'Captura el número de personas para calcular los meseros. Cada evento requiere también 1 Cocina, 2 Barra, 1 Garrotero, 1 DJ y 1 Maestro de ceremonias.';}
     guestsField.addEventListener('input',updateStaffingInfo);updateStaffingInfo();pane.append(staffingInfo);
-    pane.append(box);box.querySelector('#oc-download-contract').addEventListener('click',()=>command('contract',{eventId:currentEvent.id}));
+    pane.append(box);box.querySelector('#oc-download-contract').addEventListener('click',()=>{if(eventAutosave.permitAction())command('contract',{eventId:currentEvent.id});});
     box.querySelector('#oc-change-event-staff').addEventListener('click',()=>{
       const id=String(currentEvent.id);
       openPage('personal');
@@ -614,7 +656,7 @@ const root=parentElement.querySelector('#calderon-design');
       replacementEvent.focus();
     });
     box.querySelector('#oc-mark-completed').addEventListener('click',()=>{
-      currentEvent.completed=true;commit('Confirmar evento realizado');
+      if(eventAutosave.permitAction()){currentEvent.completed=true;commit('Confirmar evento realizado');}
     });renderStaff();
   }
   const replacementPanel=root.querySelector('#oc-replacement');

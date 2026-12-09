@@ -1,4 +1,4 @@
-# Organización Calderón · aplicación para pruebas
+# Organización Calderón
 
 Diseño aprobado con logo, cabecera y cuatro secciones: Verificar disponibilidad, Lista de eventos, Personal y Sobres. Casinos: **Esmeralda, Sophia, Anakai y Regina**. Python 3.12 y Streamlit 1.67.0, con interfaz HTML/CSS/JavaScript conectada al servidor mediante Components v2.
 
@@ -26,39 +26,13 @@ El repositorio incluye los cambios de sobres semanales, citación y roles por tu
 
 Si ves un error de archivo faltante, comprueba que todos los archivos anteriores estén al lado de `app.py`. Si aparece un error sobre Components v2, confirma que subiste el `requirements.txt` nuevo y reinicia la aplicación para que se instale Streamlit 1.67.0.
 
-## Prueba de sobres con la hoja de diciembre
+## Inicio y almacenamiento
 
-Activa **Probar sobres con los eventos de diciembre**. El ejemplo principal abre en Sobres al cierre simulado del 8 de diciembre, antes de los eventos. Incluye los 11 eventos de la hoja y cinco de prueba la semana siguiente en Sophia, Esmeralda y Anakai. Los cuatro turnos de Javier se tomaron de la hoja. Su aviso de la próxima semana, el resto del reparto y los refuerzos son de prueba.
+Una base nueva inicia sin personal, eventos, turnos ni pagos. Agrega el personal y los eventos desde la aplicación o importa un respaldo JSON a una base vacía.
 
-Pulsa **Preparar sobres de esta semana** y revisa Anakai. El sobre previsto de Javier es de $1,100 y se entrega el 12 de diciembre a las 9:00 p. m. Usa **Día simulado** para avanzar y, en la ficha de cada evento terminado, marca el evento como realizado. El filtro **Sólo listos para entregar** muestra los sobres que puedes marcar como entregados. **Reiniciar ejemplo de sobres** devuelve la demostración al principio.
+El **modo pruebas** conserva los cambios sólo durante la sesión y no los comparte entre navegadores. Para que el equipo comparta y conserve los datos, usa el **modo compartido** con la base configurada en Secrets. La actualización de código conserva los registros de esa base.
 
-### Ejemplo anterior del sábado 5 de diciembre
-
-En el selector **Ejemplo**, elige **Ejemplo anterior del sábado 5**. Es una demostración independiente, con datos ficticios en memoria y un reloj simulado al cierre del sábado 5/12/2026. Puedes desactivarla para volver a la sesión anterior o al modo compartido.
-
-| Semana | Fecha | Casino | Estado inicial |
-| --- | --- | --- | --- |
-| 1 | Sábado 5/12/2026, 6:00 p. m. a 11:00 p. m. | Esmeralda | Realizado sólo en esta simulación; 45 invitados y 12 empleados |
-| 2 | Sábado 12/12/2026, 6:30 p. m. a 11:30 p. m. | Anakai | 100 invitados; equipo por asignar |
-| 2 | Domingo 13/12/2026, 5:30 p. m. a 10:30 p. m. | Anakai | 100 invitados; equipo por asignar |
-
-La vista abre en Sobres. Pulsa **Preparar sobres de esta semana**: asignará automáticamente los eventos de Anakai, sin duplicados, según roles mínimos, mesas, casino habitual y rotación reciente. La lista de Esmeralda contiene 12 sobres y $4,060 por el trabajo simulado de la semana 1. Por ejemplo, el maestro de ceremonias recibe $500 por hoy y su primer turno de Anakai se anota en el sobre, con citación a las 5:00 p. m. del sábado; el domingo queda en la planificación semanal. La citación es 90 minutos antes del inicio; los calendarios y el contrato conservan la hora real del evento. Los meseros reciben $320 por el evento de hoy.
-
-Volver a pulsar el botón conserva la asignación ya confirmada. En Personal puedes consultar los empleados que sólo trabajan la siguiente semana para avisarles por mensaje. En **Respaldo y pruebas → Reiniciar ejemplo de sobres** vuelve al escenario inicial.
-
-Esta demostración usa una sesión separada: no introduce eventos ficticios en la base compartida ni reemplaza los datos de tu sesión normal. El reloj real y la prohibición de confirmar eventos futuros se conservan fuera de esta simulación.
-
-## Qué guarda el modo pruebas
-
-Una sesión normal nueva abre con **51 registros predefinidos de la hoja**, con Esmeralda para los marcados en E y Sophia para el resto. Conserva varios cargos por persona (por ejemplo, Javier Martinez en Barra y Baños, y Viky en Mesero y Barra). Luis Real es Mesero de Sophia. S se interpreta como DJ/Sonido, V como Vigilante/Poli y P como Puerta, y L como Baños. Las lecturas dudosas se señalan en el apartado «Lecturas de la hoja por revisar»; se pueden corregir desde Personal.
-
-El directorio inicial no inventa eventos, turnos ni pagos. Los cambios de la demostración se guardan sólo en su sesión de prueba.
-
-Los cambios pasan por el servidor y se conservan al cambiar de sección dentro de **esa sesión de Streamlit**. El modo pruebas no es almacenamiento permanente: cerrar la sesión, recargar perdiendo la conexión o reiniciar la aplicación puede reiniciar los cambios. Tampoco comparte cambios entre distintos navegadores; cada sesión empieza con el mismo directorio predefinido. Para conservar y compartir las modificaciones, configura el modo compartido.
-
-V es Vigilante/Poli ($300 por evento): Juan Carlos y Alejandro. P es Puerta ($300), un puesto distinto. La actualización corrige las dos fichas predefinidas que anteriormente tenían V como Puerta; conserva las asignaciones y pagos ya registrados.
-
-Abajo, en **Respaldo y pruebas**, puedes descargar el JSON completo. Para probar una base vacía, confirma la casilla y pulsa **Vaciar pruebas**. Para importar un respaldo, primero la base debe estar vacía. El JSON no contiene contraseñas. No lo subas a un repositorio si contiene información real.
+El administrador puede descargar el JSON completo en **Respaldo de la base**. En modo pruebas está en **Respaldo y pruebas**. Para probar una base vacía, confirma la casilla y pulsa **Vaciar pruebas**. Para importar un respaldo, primero la base debe estar vacía. El JSON no contiene contraseñas. No lo subas a un repositorio si contiene información real.
 
 En los guardados debe aparecer **Guardado** en la cabecera. Si aparece un conflicto entre sesiones, la aplicación carga los datos actuales y rechaza el cambio que partía de una versión anterior; revisa y repite esa operación. Si se pierde la conexión al confirmar, pulsa **Actualizar** antes de repetir un cobro.
 
@@ -91,7 +65,7 @@ En los guardados debe aparecer **Guardado** en la cabecera. Si aparece un confli
 - Marca guarnición extra y selecciónala: suma **$10 por persona**, dando **$32,500**.
 - Si combinas dos carnes a partir de 200 personas, el suplemento de pollo se aplica **una vez por persona**, aunque ambas carnes sean pollo con extra. Esta regla se muestra en la ficha y puede ajustarse si manejas otra forma de cobrar.
 - El mobiliario tiene las opciones de la hoja que compartiste. Sólo se cobran automáticamente los extras cuyo precio está definido en esa hoja: pollo y guarnición adicional. No se inventan cargos por silla, mantel o centro de mesa.
-- Pulsa **Guardar cambios de la ficha**. El total automático y el desglose se reflejan en **Pagos** y **Resumen**.
+- Los cambios válidos de la ficha se guardan automáticamente tras una pausa breve. El total y su desglose se reflejan en **Pagos** y **Resumen**. Espera la confirmación **Cambios guardados** antes de cerrar la pestaña. Para reservar un horario nuevo, pulsa **Publicar evento** una sola vez.
 
 ### 4. Cobros del cliente
 
@@ -159,12 +133,12 @@ Hazlo después de las pruebas. El modo compartido usa PostgreSQL externo y acces
 3. Abre tu aplicación en Streamlit y ve a **Settings → Secrets**.
 4. Copia el contenido de `secrets-compartido.ejemplo.toml`.
 5. Reemplaza host, usuario y contraseña con los parámetros que muestra Supabase. El puerto habitual del Session pooler es **5432** y la base, **postgres**.
-6. Cambia las tres claves de usuario por claves diferentes de **al menos 12 caracteres**. No conserves el prefijo `CAMBIA_`.
+6. Configura las tres cuentas de encargado y una de administrador. Asigna una clave diferente de **al menos 12 caracteres** a cada cuenta. Puedes cambiar los identificadores de usuario por los de tu equipo, en minúsculas. No conserves el prefijo `CAMBIA_`.
 7. Guarda y recarga. Debe mostrar el acceso privado y permitir entrar como `hermano1`, `hermano2` o `hermano3`.
 
 En esta configuración la contraseña de la base va en su propio campo `password`, entre comillas. **No tienes que armar una URL ni codificar el signo `?`.** No subas a GitHub el contenido de Secrets ni un `secrets.toml` real.
 
-Los tres usuarios tienen las mismas funciones. Las sesiones duran hasta ocho horas; cambiar la clave invalida la sesión previa al volver a interactuar. Hay límite de cinco intentos por cuenta en un minuto dentro del proceso actual; no es autenticación con MFA.
+Los encargados operan el calendario, el personal y los sobres. El administrador también tiene acceso a descargar e importar el respaldo completo desde la app. Las cuentas se administran en **Settings → Secrets**; el rol de administrador de esta app no otorga acceso a Streamlit ni a Supabase. Las sesiones duran hasta ocho horas; cambiar la clave invalida la sesión previa al volver a interactuar. Hay límite de cinco intentos por cuenta en un minuto dentro del proceso actual; no es autenticación con MFA.
 
 La aplicación crea un esquema nuevo **calderon_v2**, independiente de los esquemas de las versiones anteriores. No migra automáticamente el CSV o el ZIP antiguo. Los respaldos de esta versión son JSON con `version: 2`.
 

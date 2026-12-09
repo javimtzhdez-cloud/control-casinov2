@@ -26,12 +26,19 @@ function flush(){assert.equal(pending.length,1);const cmd=pending.shift();const 
 function change(el,value,event='change'){el.value=value;el.dispatchEvent(new w.Event(event,{bubbles:true}));}
 function submit(form){form.dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));}
 function nav(page){root.querySelector('.oc-nav [data-oc-page='+page+']').click();}
+async function run(){
 render();assert.equal(errors.length,0,errors.join('\n'));
 nav('personal');assert.equal(root.querySelectorAll('#oc-personnel-rows tr').length,44);
 root.querySelector('#oc-add-personnel').click();let pf=root.querySelector('#oc-personnel-form');pf.elements.nombre.value='Nueva persona';pf.elements.rol.value='Mesero';pf.elements.casino.value='Regina';submit(pf);assert.equal(flush().ok,true);assert.equal(data.snapshot.personnel.length,45);
 nav('eventos');const future=data.snapshot.events.find(e=>!e.completed&&e.casinoId===1);const card=root.querySelector('#oc-casino-1');card.querySelector('.oc-month').value=String(Number(future.startDate.slice(5,7))-1);card.querySelector('.oc-month').dispatchEvent(new w.Event('change'));card.querySelector('[data-date="'+future.startDate+'"]').click();card.querySelector('.oc-event-result').click();
 assert.equal(root.querySelector('[data-config-tab=equipo]'),null);
-let form=root.querySelector('#oc-contract');change(form.elements.personas,'45','input');assert.ok(root.querySelector('#oc-required-staff').textContent.includes('2 meseros para 5 mesas'));change(form.elements.personas,'20','input');form.elements.contratante.value='Cliente de prueba';change(form.elements.precioPersona,'300.15','input');change(form.elements.carne,'Pollo Florentina (+$15.00 extra)');submit(form);assert.equal(flush().ok,true);assert.equal(data.snapshot.events.find(e=>e.id===future.id).totalCents,630300);
+let form=root.querySelector('#oc-contract');change(form.elements.personas,'45','input');assert.ok(root.querySelector('#oc-required-staff').textContent.includes('2 meseros para 5 mesas'));change(form.elements.personas,'20','input');form.elements.contratante.value='Cliente de prueba';change(form.elements.precioPersona,'300.15','input');change(form.elements.carne,'Pollo Florentina (+$15.00 extra)');
+assert.equal(pending.length,0);
+await new Promise(resolve=>setTimeout(resolve,1000));
+assert.equal(pending[0]?.type,'save_event');
+assert.equal(flush().ok,true);
+assert.match(root.querySelector('#oc-contract-status').textContent,/Cambios guardados/);
+assert.equal(data.snapshot.events.find(e=>e.id===future.id).totalCents,630300);
 // Editing the schedule must enforce closing time and cleaning on both date and time changes.
 change(form.elements.inicio,'22:01','input');
 assert.match(root.querySelector('#oc-config-schedule').textContent,/3:00 a. m./);
@@ -61,4 +68,20 @@ const oldId=data.snapshot.personnel[0].id;root.querySelector('[data-person-id="'
 // Simulate another browser winning a revision: rejected local data must be replaced by server data.
 root.querySelector('#oc-add-personnel').click();pf=root.querySelector('#oc-personnel-form');pf.elements.nombre.value='No debe persistir';pf.elements.rol.value='DJ';pf.elements.casino.value='Anakai';submit(pf);data.revision+=1;assert.equal(flush().ok,false);assert.equal(data.snapshot.personnel.length,44);
 assert.equal(root.querySelectorAll('#oc-personnel-rows tr').length,43);assert.equal(errors.length,0,errors.join('\n'));
+nav('disponibilidad');
+const bookingCalendar=root.querySelector('#oc-casino-1');
+change(bookingCalendar.querySelector('.oc-month'),'11');
+bookingCalendar.querySelector('[data-date="2026-12-30"]').click();
+bookingCalendar.querySelector('.oc-selection > button').click();
+const booking=bookingCalendar.querySelector('.oc-booking');
+booking.elements.name.value='Evento ficticio publicado';
+assert.equal(booking.querySelector('button[type=submit]').textContent,'Publicar evento');
+submit(booking);
+assert.equal(pending.length,1);
+assert.equal(flush().ok,true);
+assert.ok(data.snapshot.events.some(e=>e.name==='Evento ficticio publicado'&&e.startDate==='2026-12-30'));
+assert.equal(pending.length,0);
 process.stdout.write('OK: interfaz → Python → confirmación: alta, edición y baja, precio, extras, cobro, contrato, asignación semanal, eventos ya trabajados, sobres por casino y conflicto entre sesiones.\n');w.close();
+
+}
+run().catch(error=>{console.error(error);w.close();process.exitCode=1;});
