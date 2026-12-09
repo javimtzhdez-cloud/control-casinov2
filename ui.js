@@ -401,7 +401,7 @@ const root=parentElement.querySelector('#calderon-design');
         inputField('Banda de silla','banda','text',d.banda,'maxlength="80"')+inputField('Servilletas','servilletas','text',d.servilletas,'maxlength="80"')+
         selectField('Plato base','plato',menuOptions.plato,d.plato)+selectField('Centro de mesa','centro',menuOptions.centro,d.centro)+
         '<label class="oc-wide-field">Sugerencias<textarea name="sugerencias" maxlength="1500">'+safe(d.sugerencias||'')+'</textarea></label></div></div>'+
-      '<div class="oc-config-bottom oc-contract-actions"><p class="oc-config-message" id="oc-contract-status" role="status">Los cambios se guardan automáticamente.</p></div></form>'+
+      '<div class="oc-config-bottom oc-contract-actions"><p class="oc-config-message" id="oc-contract-status" role="status">Los cambios se guardan al salir de los campos de edición.</p></div></form>'+
       '<div data-config-pane="cobros" hidden><div class="oc-config-grid">'+inputField('Total acordado del evento (MXN)','total','number',(event.totalCents/100).toFixed(2),'readonly id="oc-event-total"')+'</div><div id="oc-price-breakdown" class="oc-config-help" aria-live="polite"></div>'+
       '<div class="oc-payment-summary"><div><span>Total</span><strong id="oc-total-value"></strong></div><div><span>Pagado</span><strong id="oc-paid-value"></strong></div><div><span>Saldo pendiente</span><strong id="oc-balance-value"></strong></div></div>'+
       '<p class="oc-payment-caption" id="oc-deposit-value"></p><h3 class="oc-payment-heading">Registrar pago</h3>'+
@@ -522,11 +522,22 @@ const root=parentElement.querySelector('#calderon-design');
         return false;
       }
     }
-    function scheduleAutosave(){
-      dirty=true;cancelAutosave();
-      if(blocked)return;
+    function editingField(element){
+      return element?.matches&&form.contains(element)&&element.matches(
+        'textarea:not([readonly]):not(:disabled), input:not([type=checkbox]):not([type=radio]):not([readonly]):not(:disabled)'
+      );
+    }
+    function queueAutosave(){
+      cancelAutosave();
+      if(!dirty||blocked)return;
+      saveTimer=setTimeout(()=>{
+        if(!editingField(form.getRootNode().activeElement))saveDraft();
+      },300);
+    }
+    function trackEdit(){
+      dirty=true;
       showSaveStatus('Cambios pendientes…');
-      saveTimer=setTimeout(saveDraft,850);
+      queueAutosave();
     }
     eventAutosave={
       cancel:cancelAutosave,flush:saveDraft,
@@ -540,8 +551,11 @@ const root=parentElement.querySelector('#calderon-design');
         showSaveStatus(reply.ok?'Cambios guardados.':'Sin guardar: '+reply.message,!reply.ok);
       },
     };
-    form.addEventListener('input',scheduleAutosave);
-    form.addEventListener('change',scheduleAutosave);
+    form.addEventListener('input',trackEdit);
+    form.addEventListener('change',trackEdit);
+    form.addEventListener('focusout',evt=>{
+      if(editingField(evt.target)&&!editingField(evt.relatedTarget))queueAutosave();
+    });
     form.addEventListener('submit',evt=>{evt.preventDefault();saveDraft();});
     root.querySelector('#oc-event-payment').addEventListener('submit',evt=>{
       evt.preventDefault();if(!eventAutosave.permitAction())return;const paymentForm=evt.currentTarget;const status=root.querySelector('#oc-payment-status');

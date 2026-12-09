@@ -71,7 +71,7 @@ Para dejar activos sólo los del archivo, activa **Sustituir los eventos y el pe
 - Marca guarnición extra y selecciónala: suma **$10 por persona**, dando **$32,500**.
 - Si combinas dos carnes a partir de 200 personas, el suplemento de pollo se aplica **una vez por persona**, aunque ambas carnes sean pollo con extra. Esta regla se muestra en la ficha y puede ajustarse si manejas otra forma de cobrar.
 - El mobiliario tiene las opciones de la hoja que compartiste. Sólo se cobran automáticamente los extras cuyo precio está definido en esa hoja: pollo y guarnición adicional. No se inventan cargos por silla, mantel o centro de mesa.
-- Los cambios válidos de la ficha se guardan automáticamente tras una pausa breve. El total y su desglose se reflejan en **Pagos** y **Resumen**. Espera la confirmación **Cambios guardados** antes de cerrar la pestaña. Para reservar un horario nuevo, pulsa **Publicar evento** una sola vez.
+- Los cambios válidos se guardan automáticamente al salir de los campos de edición de la ficha. El total y su desglose se reflejan en **Pagos** y **Resumen**. Espera la confirmación **Cambios guardados** antes de cerrar la pestaña. Para reservar un horario nuevo, pulsa **Publicar evento** una sola vez.
 
 ### 4. Cobros del cliente
 
