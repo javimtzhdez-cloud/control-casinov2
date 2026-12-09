@@ -281,6 +281,46 @@ def apply_event_edit(event, draft):
         event[field]=draft[field]
 
 
+def update_event_staffing(snapshot,event_id,mode,quantities):
+    data=validate(snapshot)
+    event_id=identifier(event_id)
+    event=next((entry for entry in data['events'] if entry['id']==event_id),None)
+    if event is None or event['completed'] or event['startDate']<str(today()):
+        raise ValueError('Elige un evento pendiente de realizar.')
+    if mode not in ('automatic','custom','none'):
+        raise ValueError('Selecciona un modo de equipo válido.')
+    if mode=='automatic':
+        if event['details'].pop('staffingMode',None):
+            event['staffing']=[]
+        return validate(data)
+    if mode=='custom':
+        if not isinstance(quantities,dict) or quantities.keys()!=set(ROLES):
+            raise ValueError('Indica una cantidad por puesto.')
+        counts={role:integer(quantities[role],0,1000) for role in ROLES}
+    else:
+        counts=dict.fromkeys(ROLES,0)
+
+    clock=datetime.now(ZoneInfo('America/Mexico_City'))
+    call=reporting_time(event)
+    started=(call['date'],call['time'])<=(str(today()),clock.strftime('%H:%M'))
+    paid={payment['assignmentId'] for payment in data['staffPayments']}
+    remove=set()
+    for role,count in counts.items():
+        shifts=[shift for shift in data['assignments']
+                if shift['eventId']==event_id and shift['role']==role]
+        excess=len(shifts)-count
+        if excess<=0: continue
+        removable=[shift['id'] for shift in reversed(shifts) if shift['id'] not in paid]
+        if started or len(removable)<excess:
+            raise ValueError(f'No se puede reducir {role}. Hay turnos con pagos o la citación ya pasó.')
+        remove.update(removable[:excess])
+    data['assignments']=[shift for shift in data['assignments'] if shift['id'] not in remove]
+    event['details']['staffingMode']=mode
+    rates=staff_pay_rates(data)
+    event['staffing']=[{'role':role,'count':count,'payCents':rates[role]} for role,count in counts.items()] if mode=='custom' else []
+    return validate(data)
+
+
 def prepare_directory_import(snapshot, raw_import):
     """Previsualiza una carga aditiva de personal y eventos, sin cambiar registros existentes."""
     data=validate(snapshot)

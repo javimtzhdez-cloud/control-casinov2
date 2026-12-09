@@ -132,7 +132,7 @@
  #calderon-design .oc-header{padding:9px 12px 0}
  #calderon-design .oc-logo{width:52px;height:52px}
  #calderon-design .oc-brand-row{padding-bottom:4px}
- #calderon-design .oc-nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+ #calderon-design .oc-nav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
  #calderon-design .oc-nav button{padding:7px 0 9px;min-height:44px;font-size:11px;line-height:1.35;letter-spacing:0;overflow-wrap:anywhere}
  #calderon-design .oc-availability{padding:18px 12px 16px}
  #calderon-design .oc-availability-top{flex-direction:row;align-items:center;gap:8px}
@@ -338,3 +338,8 @@
 
 #calderon-design #oc-replacement textarea { width: 100%; }
 #calderon-design #oc-whatsapp-replacement { display: inline-block; margin-inline-start: .5rem; }
+
+#calderon-design [data-staffing-counts] {display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px 16px}
+#calderon-design [data-staffing-counts][hidden] {display:none}
+#calderon-design [data-staffing-counts] .oc-plan-row {display:grid;grid-template-columns:minmax(0,1fr) 64px;gap:8px}
+#calderon-design [data-oc-panel=equipo] .oc-weekly-settings > summary {padding:5px 0;font-weight:600}

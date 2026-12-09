@@ -49,6 +49,12 @@ const root=parentElement.querySelector('#calderon-design');
     }
     if(!root.querySelector('[data-oc-panel=pagos]').hidden)renderEnvelopes();
     if(!root.querySelector('[data-oc-panel=personal]').hidden)renderStaffTools();
+    if(!root.querySelector('[data-oc-panel=equipo]').hidden&&reply.ok)renderWeeklyPlans();
+    if(bridge.pendingType==='save_staffing_plan'){
+      const result=root.querySelector('#oc-staffing-result');
+      result.textContent=reply.message;
+      result.classList.toggle('oc-sync-error',!reply.ok);
+    }
     if(bridge.pendingType==='replace_staff'){
       root.querySelector('#oc-replacement-status').textContent=reply.message;
       if(savedNotice)renderReplacementNotice(savedNotice.replace('¿Puedes cubrir este turno?', 'Te asignamos este turno.'));
@@ -67,7 +73,7 @@ const root=parentElement.querySelector('#calderon-design');
   let calendarMode='disponibilidad';
   const panels=Array.from(root.querySelectorAll('[data-oc-panel]'));
   const menu=root.querySelector('.oc-nav');
-  const routes=[['disponibilidad','Verificar disponibilidad'],['eventos','Lista de eventos'],['personal','Personal'],['pagos','Sobres']];
+  const routes=[['disponibilidad','Verificar disponibilidad'],['eventos','Lista de eventos'],['personal','Personal'],['equipo','Personal por evento'],['pagos','Sobres']];
   function openPage(page){
     if(page!=='configurar'&&!root.querySelector('[data-oc-panel=configurar]').hidden)eventAutosave?.flush();
     if(root.querySelector('.oc-day-popover'))hideDayPopover();
@@ -75,6 +81,7 @@ const root=parentElement.querySelector('#calderon-design');
     const activeRoute=page==='configurar'?'eventos':page;
     if(page==='pagos')renderEnvelopes();
     if(page==='personal')renderStaffTools();
+    if(page==='equipo')renderWeeklyPlans();
     if(page==='disponibilidad'||page==='eventos'){
       calendarMode=page;
       const mount=root.querySelector(page==='eventos'?'#oc-events-calendar-mount':'#oc-availability-calendar-mount');
@@ -653,7 +660,7 @@ const root=parentElement.querySelector('#calderon-design');
       const mode=form.elements.staffingMode.value;
       if(mode!=='automatic'){
         staffingInfo.textContent=mode==='none'?'Este evento se conserva en la agenda sin generar turnos ni sobres.':
-          'Abre Personal → Equipo necesario para indicar las cantidades de este evento.';
+          'Abre Personal por evento para indicar las cantidades de este evento.';
         return;
       }
       const day=form.elements.fecha.value,time=form.elements.inicio.value,end=form.elements.fin.value;
@@ -816,38 +823,61 @@ const root=parentElement.querySelector('#calderon-design');
       Baños:0,Barra:[3,4].includes(event.casinoId)?1:2,'Maestro de ceremonias':1,Poli:0,Puerta:0,Cocina:shared?1:2,DJ:[3,4].includes(event.casinoId)?0:1,Garrotero:Math.max(1,Math.ceil(people/100))};
   }
   function renderWeeklyPlans(){
-    const personnelRates=bridge.data.rates||{};
-    const host=root.querySelector('#oc-weekly-plans');host.replaceChildren();const week=weekDates();
-    const upcoming=states.flatMap(s=>s.events).filter(e=>e.startDate>=bridge.today&&e.startDate<week.end&&!e.completed).sort((a,b)=>(a.startDate+a.startTime).localeCompare(b.startDate+b.startTime));
-    if(!upcoming.length){host.textContent='No hay eventos pendientes de esta semana ni de la siguiente por asignar.';return;}
-    const help=document.createElement('p');help.className='oc-config-help';help.textContent='Obligatorios: Cocina, Barra, Meseros, Garrotero y Maestro de ceremonias. DJ se requiere en Esmeralda y Sophia. Cocina lleva dos por evento o uno cuando coinciden tres o más. Anakai y Regina requieren una persona en Barra. Se pide un garrotero por cada 100 invitados o fracción. Si faltan meseros, los garroteros pueden cubrir mesas y dejar su puesto libre. Puerta y Vigilancia son opcionales. Si sólo se puede cubrir uno de los dos, se asigna el disponible. Se cubren primero Maestro de ceremonias, DJ, Barra, Meseros y Garrotero. Baños y Limpieza se asignan al final si queda personal. Guarda las necesidades y pulsa Preparar sobres para organizar esta semana y la siguiente. Si falta un puesto obligatorio, no se guarda un reparto parcial.';host.append(help);
-    upcoming.forEach(event=>{
-      const details=document.createElement('details');const title=document.createElement('summary');
-      const mode=event.details?.staffingMode||'automatic',custom=mode==='custom';
-      const schedule=(event.startDate<week.next?'Esta semana · ':'Próxima semana · ')+event.name+' · '+states[event.casinoId-1].name+' · '+dateLabel(event.startDate);
-      title.textContent=schedule+(mode==='none'?' · Sin personal':custom?' · Equipo personalizado':
-        event.details?.personas?' · '+requiredStaff(event).tables+' mesas':' · Falta número de personas');
+    const host=root.querySelector('#oc-weekly-plans');
+    const opened=new Set([...host.querySelectorAll('details[open]')].map(section=>section.dataset.eventId));
+    host.replaceChildren();
+    const upcoming=states.flatMap(state=>state.events)
+      .filter(event=>event.startDate>=bridge.today&&!event.completed)
+      .sort((a,b)=>(a.startDate+a.startTime).localeCompare(b.startDate+b.startTime));
+    if(!upcoming.length){host.textContent='No hay eventos pendientes.';return;}
+    for(const event of upcoming){
+      const details=document.createElement('details');
+      details.className='oc-weekly-settings';
+      details.dataset.eventId=event.id;
+      details.open=opened.has(event.id);
+      const title=document.createElement('summary');
+      const mode=event.details?.staffingMode||'automatic';
+      const modeLabels={automatic:'Automático',custom:'Personalizado',none:'Sin personal'};
+      title.textContent=[dateLabel(event.startDate),hourLabel(event.startTime),event.name,
+        states[event.casinoId-1].name,modeLabels[mode]].join(' · ');
       details.append(title);
-      if(mode==='none'){host.append(details);return;}
-      const assigned=assignments.filter(a=>String(a.eventId)===String(event.id)&&a.role==='Mesero').length;
-      const note=document.createElement('p');note.className='oc-config-help';
-      note.textContent=custom?'Escribe 0 en los puestos que no se necesiten. Los turnos ya asignados se conservan.':
-        'Meseros asignados: '+assigned+' · Objetivo normal: '+requiredStaff(event).Mesero+'. La preparación exige cubrir todos los eventos sin exceder 3 mesas por mesero.';
-      details.append(note);
-      const optionalVacancies=['Baños','Puerta','Poli'].flatMap(role=>{
-        const desired=event.staffing?.find(need=>need.role===role)?.count??(custom?0:1);
-        const assigned=assignments.filter(a=>String(a.eventId)===String(event.id)&&a.role===role).length;
-        return assigned<desired?[roleLabel(role)]:[];
-      });
-      if(optionalVacancies.length){
-        const optional=document.createElement('p');optional.className='oc-config-help';
-        optional.textContent='Puestos opcionales sin cubrir: '+optionalVacancies.join(', ')+'.';details.append(optional);
+      const form=document.createElement('form');
+      form.className='oc-booking';
+      form.innerHTML='<label>Equipo del evento<select name="mode">'+
+        Object.entries(modeLabels).map(([value,label])=>
+          '<option value="'+value+'"'+(value===mode?' selected':'')+'>'+label+'</option>').join('')+
+        '</select></label><div data-staffing-counts hidden></div>'+
+        '<p class="oc-config-help" role="status"></p>'+
+        '<button class="oc-primary oc-small-primary" type="submit">Guardar equipo de este evento</button>';
+      const counts=form.querySelector('[data-staffing-counts]');
+      const hint=form.querySelector('p');
+      const required=requiredStaff(event);
+      counts.innerHTML=personnelRoles.map((role,index)=>{
+        const saved=event.staffing?.find(need=>need.role===role)?.count;
+        const suggested=['Baños','Puerta','Poli'].includes(role)?1:required[role]||0;
+        const count=mode==='custom'?saved??0:suggested;
+        return '<label class="oc-plan-row">'+safe(roleLabel(role))+
+          '<input type="number" min="0" max="1000" step="1" name="count'+index+'" value="'+count+'" required></label>';
+      }).join('');
+      function showMode(){
+        const selected=form.elements.mode.value;
+        counts.hidden=selected!=='custom';
+        counts.querySelectorAll('input').forEach(input=>{input.disabled=counts.hidden;});
+        hint.textContent=selected==='custom'?'Usa 0 para los puestos que el evento no necesita.':
+          selected==='none'?'Este evento queda fuera de la asignación de personal y sobres.':
+          'Se aplicarán las reglas automáticas del salón al preparar sobres.';
       }
-      const form=document.createElement('form');form.className='oc-booking';
-      form.innerHTML=personnelRoles.map((role,i)=>{const required=custom?{}:requiredStaff(event);const need=event.staffing?.find(n=>n.role===role);const suggested=!custom&&['Baños','Puerta','Poli'].includes(role)?1:0;const automatic=!custom&&(['Mesero','Garrotero','Cocina'].includes(role)||(role==='Barra'&&required.Barra===1)||(role==='DJ'&&!required.DJ));const existing=assignments.filter(a=>String(a.eventId)===String(event.id)&&(a.role||personnel.find(p=>String(p.id)===String(a.personId))?.role)===role);return '<div class="oc-plan-row"><strong>'+safe(roleLabel(role))+'</strong><label>Personas<input type="number" min="'+(required[role]||0)+'" max="1000" name="count'+i+'" value="'+(automatic?Math.max(required[role],role==='Mesero'?0:existing.length):Math.max(required[role]||0,need?.count??Math.max(existing.length,suggested)))+'" '+(automatic?'readonly':'')+' required></label><label>Pago por turno (MXN)<input type="number" min="0" step="0.01" name="pay'+i+'" value="'+((personnelRates[role]??need?.payCents??existing[0]?.payCents??50000)/100).toFixed(2)+'" '+(personnelRates[role]!==undefined?'readonly':'')+' required></label></div>';}).join('')+'<button class="oc-primary oc-small-primary" type="submit">Guardar necesidades de este evento</button><p role="alert"></p>';
-      form.addEventListener('submit',e=>{e.preventDefault();try{const plan=personnelRoles.map((role,i)=>{const count=Number(form.elements['count'+i].value);if(!Number.isInteger(count)||count<0||count>1000)throw new Error('Cantidad inválida.');return {role,count,payCents:toCents(form.elements['pay'+i].value)};});event.staffing=plan;commit('Guardar necesidades de personal');}catch(err){form.querySelector('p').textContent=err.message;}});
+      form.elements.mode.addEventListener('change',showMode);
+      form.addEventListener('submit',e=>{
+        e.preventDefault();
+        const selected=form.elements.mode.value;
+        const quantities=selected==='custom'?Object.fromEntries(personnelRoles.map((role,index)=>
+          [role,form.elements['count'+index].valueAsNumber])):{};
+        command('save_staffing_plan',{eventId:event.id,mode:selected,quantities});
+      });
+      showMode();
       details.append(form);host.append(details);
-    });
+    }
   }
   function renderEnvelopes(){
     const week=weekDates();root.querySelector('#oc-week-range').textContent='Sobres de la semana del '+dateLabel(week.start)+'. Próximos turnos: semana del '+dateLabel(week.next)+'.';
@@ -900,7 +930,7 @@ const root=parentElement.querySelector('#calderon-design');
   }
   function renderOnlyNotices(){const rows=onlyNoticeRows();root.querySelector('#oc-only-notify-panel summary').textContent='Sólo avisar · '+rows.length+' personas';renderNoticeList(root.querySelector('#oc-only-notify-list'),rows);}
   function renderStaffTools(){
-    renderReplacement();renderWeeklyPlans();const rows=onlyNoticeRows();root.querySelector('#oc-notify-panel summary').textContent='Personal por avisar · '+rows.length+' personas';renderNoticeList(root.querySelector('#oc-notify-list'),rows);
+    renderReplacement();const rows=onlyNoticeRows();root.querySelector('#oc-notify-panel summary').textContent='Personal por avisar · '+rows.length+' personas';renderNoticeList(root.querySelector('#oc-notify-list'),rows);
   }
   function mountDelete(){
     const pane=root.querySelector('[data-config-pane=datos]');const button=document.createElement('button');button.type='button';button.className='oc-text-button';button.textContent='Eliminar evento capturado por error';

@@ -18,8 +18,9 @@ assert.equal(root.querySelectorAll('[data-envelope-casino]').length,4);assert.eq
 assert.ok(root.querySelector('#oc-envelopes-total').textContent.includes('4,060.00'));
 assert.ok(root.querySelector('#oc-only-notify-list').children.length>0);assert.ok(root.querySelector('#oc-prepare-result').textContent);
 const prepared=JSON.parse(JSON.stringify(data.snapshot));root.querySelector('#oc-prepare-week').click();flush();assert.deepEqual(data.snapshot,prepared);
-root.querySelector('.oc-nav [data-oc-page=personal]').click();
+root.querySelector('.oc-nav [data-oc-page=equipo]').click();
 const djInputs=[...root.querySelectorAll('#oc-weekly-plans input[name=count2]')];assert.equal(djInputs.length,2);
-assert.ok(djInputs.every(input=>input.value==='0'&&input.readOnly));
+assert.ok(djInputs.every(input=>input.value==='0'&&input.disabled));
+root.querySelector('.oc-nav [data-oc-page=personal]').click();
 const notices=root.querySelector('#oc-notify-list');assert.ok(notices.children.length>0);assert.equal(notices.textContent.includes(master.name),false);assert.equal(errors.length,0,errors.join('\n'));
 process.stdout.write('OK: demo 5/12 → preparar → asignación automática 12/12 y 13/12 → sobres sólo semana 1 → repetición sin duplicados.\n');w.close();

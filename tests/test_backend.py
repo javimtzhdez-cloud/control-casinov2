@@ -906,3 +906,19 @@ def test_garrotero_can_cover_tables_and_leave_his_position_open(existing_runner)
     assert sum(shift['role']=='Mesero' for shift in shifts)==2
     assert all(shift['role']!='Garrotero' for shift in shifts)
     assert prepare_envelopes(prepared,'2026-11-17')==prepared
+
+
+def test_event_tab_customizes_one_event_and_keeps_automatic_neighbors():
+    from backend import update_event_staffing
+    state=staff_scenario(20,2,casinos=2)
+    event,neighbor=state['events']
+    counts=dict.fromkeys(ROLES,0)
+    counts['Barra']=1
+    state=assign_auto(state,event['id'],'Barra',2,PAY_RATES['Barra'])
+    with simulation_clock(date(2026,11,23)):
+        changed=update_event_staffing(state,event['id'],'custom',counts)
+        assert changed['events'][0]['details']['staffingMode']=='custom'
+        assert 'staffingMode' not in changed['events'][1]['details']
+        prepared=prepare_envelopes(changed)
+    assert [shift['role'] for shift in prepared['assignments'] if shift['eventId']==event['id']]==['Barra']
+    assert sum(shift['role']=='Barra' for shift in prepared['assignments'] if shift['eventId']==neighbor['id'])==2

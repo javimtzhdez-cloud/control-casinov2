@@ -135,6 +135,12 @@ if command and command.get('id')!=st.session_state.get('last_request'):
             changed=rules.replace_staff(current,command.get('eventId'),command.get('assignmentId'),command.get('personId'))
             snapshot,revision=store.save(changed,base,request_id,actor)
             reply.update(ok=True,message='Reemplazo guardado.')
+        elif kind=='save_staffing_plan':
+            current,current_rev=store.read()
+            if base!=current_rev: raise Conflict('Otra persona cambió los datos. Actualiza antes de guardar el equipo.')
+            changed=rules.update_event_staffing(current,command.get('eventId'),command.get('mode'),command.get('quantities'))
+            snapshot,revision=store.save(changed,base,request_id,actor)
+            reply.update(ok=True,message='Equipo del evento guardado.')
         elif kind=='refresh': reply.update(ok=True,message='Datos actualizados',refresh=True)
         elif kind in ['prepare_week','prepare_envelopes']:
             current,current_rev=store.read()
