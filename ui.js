@@ -852,8 +852,10 @@ const root=parentElement.querySelector('#calderon-design');
       const title=document.createElement('summary');
       const mode=event.details?.staffingMode||'automatic';
       const modeLabels={automatic:'Automático',custom:'Personalizado',none:'Sin personal'};
-      title.textContent=[dateLabel(event.startDate),hourLabel(event.startTime),event.name,
-        states[event.casinoId-1].name,modeLabels[mode]].join(' · ');
+      const date=document.createElement('strong');
+      date.textContent=dateLabel(event.startDate);
+      title.append(date,' · '+[hourLabel(event.startTime),event.name,
+        states[event.casinoId-1].name,modeLabels[mode]].join(' · '));
       details.append(title);
       const form=document.createElement('form');
       form.className='oc-booking';

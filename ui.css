@@ -342,4 +342,4 @@
 #calderon-design [data-staffing-counts] {display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px 16px}
 #calderon-design [data-staffing-counts][hidden] {display:none}
 #calderon-design [data-staffing-counts] .oc-plan-row {display:grid;grid-template-columns:minmax(0,1fr) 64px;gap:8px}
-#calderon-design [data-oc-panel=equipo] .oc-weekly-settings > summary {padding:5px 0;font-weight:600}
+#calderon-design [data-oc-panel=equipo] .oc-weekly-settings > summary {padding:5px 0;font-weight:400}
