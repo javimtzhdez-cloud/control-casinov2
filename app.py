@@ -86,6 +86,13 @@ try:
 except Exception:
     st.error('La base no está disponible. Recarga cuando se restablezca; no se borraron registros.');st.stop()
 
+if mode=='compartido' and snapshot.get('archiveEnabled'):
+    try:
+        if rules.closed_events_export(snapshot)['events']:
+            snapshot,revision=store.archive_closed_events(revision,actor)
+    except Exception:
+        st.warning('No se pudo confirmar el archivo automático. Actualiza para revisar el calendario y el historial.')
+
 @st.cache_resource
 def ui_component(ui_version):
     return st.components.v2.component('calderon_v2_'+ui_version[:12],html=(ROOT/'ui.html').read_text(),css=(ROOT/'ui.css').read_text(),js=(ROOT/'ui.js').read_text(),isolate_styles=True)
@@ -100,8 +107,9 @@ if command and command.get('id')!=st.session_state.get('last_request'):
         if kind=='save':
             draft=command.get('snapshot')
             if not isinstance(draft,dict): raise ValueError('Datos inválidos.')
-            draft={key:value for key,value in draft.items() if key!='payRates'}
-            if 'payRates' in snapshot: draft['payRates']=snapshot['payRates']
+            managed_keys={'payRates','archiveEnabled'}
+            draft={key:value for key,value in draft.items() if key not in managed_keys}
+            draft.update({key:snapshot[key] for key in managed_keys if key in snapshot})
             snapshot,revision=store.save(draft,base,request_id,actor)
             reply.update(ok=True,message='Guardado')
         elif kind=='save_event':
@@ -210,11 +218,42 @@ if is_admin or mode=='pruebas':
             if count:
                 st.download_button('Exportar eventos cerrados',json.dumps(archive,ensure_ascii=False,indent=2),
                     file_name=f'calderon-eventos-cerrados-{today()}.json',mime='application/json')
+        if is_admin:
+            with st.form('event_archive_settings'):
+                enabled=st.checkbox('Archivar automáticamente los eventos cerrados después de 30 días',
+                    value=snapshot.get('archiveEnabled',False))
+                st.caption('Sólo se mueven eventos realizados y liquidados. Salen del calendario activo y se conservan en el historial descargable de Supabase.')
+                save_archive=st.form_submit_button('Guardar regla de archivo')
+            if save_archive:
+                try:
+                    new_settings={**snapshot,'archiveEnabled':enabled}
+                    store.save(new_settings,revision,'archivo_regla_'+rules.uid(),actor)
+                    st.rerun()
+                except Conflict:
+                    st.error('Otra sesión guardó cambios. Revisa la configuración e intenta de nuevo.')
+                except Exception:
+                    st.error('No se pudo guardar la regla de archivo.')
+            try:
+                archives=store.list_archives()
+                if archives:
+                    choice=st.selectbox('Archivo histórico',range(len(archives)),
+                        format_func=lambda i:f'{archives[i][1]} · {archives[i][2]} eventos · {archives[i][0][:8]}',
+                        index=None,placeholder='Elige un lote para descargar')
+                    if choice is not None:
+                        archive_id,day,_=archives[choice]
+                        historic=store.read_archive(archive_id)
+                        if historic is not None:
+                            st.download_button('Descargar archivo histórico',json.dumps(historic,ensure_ascii=False,indent=2),
+                                file_name=f'calderon-historico-{day}-{archive_id[:8]}.json',mime='application/json')
+            except Exception:
+                st.warning('No se pudo cargar el historial de archivos.')
         uploaded=st.file_uploader('Importar respaldo Calderón 2 a una base vacía',type=['json'])
         if uploaded is not None and st.button('Importar respaldo'):
             try:
                 if any(snapshot[k] for k in ['events','personnel','assignments','staffPayments']):raise ValueError('Sólo se importa a una base vacía.')
-                store.save(json.loads(uploaded.getvalue()),revision,'restore_'+hashlib.sha256(uploaded.getvalue()).hexdigest(),actor)
+                restored=json.loads(uploaded.getvalue())
+                if isinstance(restored,dict): restored.pop('archiveEnabled',None)
+                store.save(restored,revision,'restore_'+hashlib.sha256(uploaded.getvalue()).hexdigest(),actor)
                 st.session_state['ui_epoch']=st.session_state.get('ui_epoch',0)+1;st.rerun()
             except Exception as error: st.error(str(error) if isinstance(error,ValueError) else 'No se pudo confirmar la importación.')
         if mode=='pruebas':

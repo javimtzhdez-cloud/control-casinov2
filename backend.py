@@ -87,7 +87,7 @@ def pricing(details):
 
 PAY_RATES={'Mesero':32000,'Garrotero':27000,'Baños':25000,'Cocina':30000,'DJ':50000,'Maestro de ceremonias':50000,'Puerta':30000,'Barra':35000,'Poli':30000}
 
-FIXED_STAFF={'Barra':2,'Maestro de ceremonias':1,'Cocina':1,'DJ':1,'Garrotero':1}
+FIXED_STAFF={'Barra':2,'Maestro de ceremonias':1,'Cocina':2,'DJ':1,'Garrotero':1}
 OPTIONAL_STAFF={'Baños':1,'Puerta':1,'Poli':1}
 
 
@@ -103,10 +103,28 @@ def update_staff_pay_rates(data, rates):
     return validate(changed)
 
 
-def staffing_requirements(personas):
+def staffing_requirements(personas, shared_kitchen=False):
     guests=integer(personas,1,10000)
     tables=(guests+9)//10
-    return {'tables':tables,'preferredWaiters':max(1,guests//20,(tables+2)//3),'minimumWaiters':(tables+2)//3,**FIXED_STAFF}
+    return {**FIXED_STAFF,'tables':tables,'preferredWaiters':max(1,guests//20,(tables+2)//3),
+        'minimumWaiters':(tables+2)//3,'Garrotero':(guests+99)//100,
+        'Cocina':1 if shared_kitchen else FIXED_STAFF['Cocina']}
+
+
+def events_sharing_kitchen(events):
+    points=[]
+    for event in events:
+        points.append((event['startDate']+'T'+event['startTime'],1,event['id']))
+        points.append((event['endDate']+'T'+event['endTime'],0,event['id']))
+    active=set()
+    shared=set()
+    for _,start,event_id in sorted(points):
+        if start:
+            active.add(event_id)
+            if len(active)>=3: shared.update(active)
+        else:
+            active.discard(event_id)
+    return shared
 
 class InsufficientStaff(ValueError):
     def __init__(self,role,event_id,message):
@@ -234,6 +252,9 @@ def validate(raw, now=None):
             raise ValueError('Tarifas por puesto inválidas.')
         overrides={role:integer(amount,0) for role,amount in rates.items() if amount!=PAY_RATES[role]}
         if overrides: out['payRates']=overrides
+    if 'archiveEnabled' in raw:
+        if not isinstance(raw['archiveEnabled'],bool): raise ValueError('Ajuste de archivo inválido.')
+        if raw['archiveEnabled']: out['archiveEnabled']=True
     if 'preparedEnvelopes' in raw:
         prepared=raw['preparedEnvelopes']
         if not isinstance(prepared,list) or len(prepared)>4000: raise ValueError('Preparación de sobres inválida.')
@@ -299,7 +320,7 @@ def week_window(reference=None):
     monday=reference-timedelta(days=reference.weekday())
     return monday,monday+timedelta(days=7),monday+timedelta(days=14)
 
-def prepare_week(snapshot,reference=None,week_offset=1,event_ids=None,preserve_existing=False,minimum_only=False,preserve_rates=False):
+def prepare_week(snapshot,reference=None,week_offset=1,event_ids=None,preserve_existing=False,minimum_by_event=None,preserve_rates=False):
     """Completa planes de la próxima semana sin duplicar; todo o ningún cambio."""
     data=deepcopy(snapshot);monday,_,_=week_window(reference)
     start=monday+timedelta(days=7*week_offset);end=start+timedelta(days=7)
@@ -309,8 +330,8 @@ def prepare_week(snapshot,reference=None,week_offset=1,event_ids=None,preserve_e
         people={str(p['id']):p for p in data['personnel']}
         for need in event.get('staffing',[]):
             role=need['role']
-            if minimum_only and role in OPTIONAL_STAFF: continue
-            target=FIXED_STAFF.get(role,need['count']) if minimum_only else need['count']
+            if minimum_by_event is not None and role in OPTIONAL_STAFF: continue
+            target=(minimum_by_event or {}).get(event['id'],{}).get(role,need['count'])
             matching=[a for a in data['assignments'] if str(a['eventId'])==str(event['id']) and a.get('role',people[str(a['personId'])]['role'])==need['role']]
             def paid(a): return sum(p['amount'] for p in data['staffPayments'] if str(p['assignmentId'])==str(a['id']))
             excess=len(matching)-need['count']
@@ -339,19 +360,21 @@ def prepare_envelopes(snapshot,reference=None):
     people={str(p['id']):p for p in original['personnel']}
     rates=staff_pay_rates(original)
     requirements={};plans={}
+    shared=events_sharing_kitchen(original['events'])
     for event in targets:
         if not event.get('details',{}).get('personas'):
             raise ValueError(f"{event['name']}: captura el número de personas antes de preparar los sobres. No se guardó ningún cambio semanal.")
-        req=staffing_requirements(event['details']['personas']);requirements[event['id']]=req
+        req=staffing_requirements(event['details']['personas'],event['id'] in shared);requirements[event['id']]=req
         old={n['role']:n for n in event.get('staffing',[])}
         shifts=[a for a in original['assignments'] if str(a['eventId'])==str(event['id'])]
         plan=[]
         for role in ROLES:
-            default_pay=next((a['payCents'] for a in shifts if a.get('role',people[str(a['personId'])]['role'])==role),50000)
             need=old.get(role,{})
             existing=sum(a.get('role',people[str(a['personId'])]['role'])==role for a in shifts)
             default_count=max(existing,OPTIONAL_STAFF.get(role,0))
-            count=req['preferredWaiters'] if role=='Mesero' else max(FIXED_STAFF.get(role,0),need.get('count',default_count))
+            if role=='Mesero': count=req['preferredWaiters']
+            elif role in {'Garrotero','Cocina'}: count=max(req[role],existing)
+            else: count=max(req.get(role,0),need.get('count',default_count))
             if event['startDate']<str(start):
                 count=max(count,existing)
             plan.append({'role':role,'count':count,'payCents':rates[role]})
@@ -372,8 +395,8 @@ def prepare_envelopes(snapshot,reference=None):
                 next(n for n in event['staffing'] if n['role']=='Mesero')['count']=count
         try:
             ids={str(e['id']) for e in targets}
-            data=prepare_week(data,reference,week_offset=0,event_ids=ids,preserve_existing=True,minimum_only=True)
-            data=prepare_week(data,reference,event_ids=ids,minimum_only=True,preserve_rates=True)
+            data=prepare_week(data,reference,week_offset=0,event_ids=ids,preserve_existing=True,minimum_by_event=requirements)
+            data=prepare_week(data,reference,event_ids=ids,minimum_by_event=requirements,preserve_rates=True)
             break
         except ValueError as error:
             cause=error
@@ -557,6 +580,20 @@ def closed_events_export(data, reference=None):
     result['personnel']=[person for person in data['personnel'] if person['id'] in person_ids]
     result['staffPayments']=[payment for payment in data['staffPayments'] if payment['assignmentId'] in shift_ids]
     return deepcopy(result)
+
+
+def extract_closed_events(data, reference=None):
+    archive=closed_events_export(data,reference)
+    if not archive['events']: return data,archive
+    event_ids={e['id'] for e in archive['events']}
+    shift_ids={a['id'] for a in archive['assignments']}
+    active={
+        **data,
+        'events':[e for e in data['events'] if e['id'] not in event_ids],
+        'assignments':[a for a in data['assignments'] if a['id'] not in shift_ids],
+        'staffPayments':[p for p in data['staffPayments'] if p['assignmentId'] not in shift_ids],
+    }
+    return active,archive
 
 def envelope_groups(data,reference=None):
     """Un solo sobre por persona: último salón donde trabaja esta semana."""

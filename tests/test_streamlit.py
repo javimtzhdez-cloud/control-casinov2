@@ -40,7 +40,7 @@ def test_app_weekly_assignment_and_contract_download_commands():
     key='calderon-ui-pruebas-pruebas-0'
     at.session_state[key]={'command':dict(id=uid(),revision=0,type='prepare_envelopes')};at.run()
     assert not at.exception and at.session_state['reply']['ok']
-    saved,revision=at.session_state['test_store'].read();assert len(saved['assignments'])==11
+    saved,revision=at.session_state['test_store'].read();assert len(saved['assignments'])==12
     at.session_state[key]={'command':dict(id=uid(),revision=revision,type='contract',eventId='fiesta')};at.run()
     assert not at.exception and at.session_state['reply'].get('contractPdf','').startswith('JVBER'),at.session_state['reply']
 
@@ -123,6 +123,7 @@ def test_individual_accounts_and_admin_backups(monkeypatch):
         assert bool(at.get('file_uploader'))==(username=='admin')
         assert bool(at.get('download_button'))==(username=='admin')
         assert bool(at.get('progress'))==(username=='admin')
+        assert any(button.label=='Guardar regla de archivo' for button in at.button)==(username=='admin')
         assert bool(at.number_input)==(username=='admin')
         if username=='admin':
             next(field for field in at.number_input if field.label=='Mesero').set_value(420.50)

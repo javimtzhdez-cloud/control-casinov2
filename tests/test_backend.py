@@ -227,7 +227,7 @@ def test_prepare_button_on_tuesday_does_not_pay_scheduled_weekend_work():
         if event['startDate'] in ['2026-11-20','2026-11-21']:
             for role,count in {**FIXED_STAFF,'Mesero':1}.items():s=assign_auto(s,event['id'],role,count,PAY_RATES[role])
     before=deepcopy(s);prepared=prepare_envelopes(s,'2026-11-17')
-    assert s==before and len(prepared['assignments'])==28
+    assert s==before and len(prepared['assignments'])==32
     assert prepared['staffPayments']==[] and not any(e['completed'] for e in prepared['events'])
     ana=next(r for r in envelopes(prepared,'2026-11-17') if r['person']['id']=='ana')
     assert ana['amount']==0 and len(ana['jobs'])==0 and len(ana['upcoming'])==2
@@ -282,7 +282,7 @@ def add_fixed_team(state,multiplier=1):
 def test_waiters_usually_two_tables_with_an_odd_table_and_cap_three(guests,tables,normal,minimum):
     req=staffing_requirements(guests)
     assert (req['tables'],req['preferredWaiters'],req['minimumWaiters'])==(tables,normal,minimum)
-    assert req['Barra']==2 and req['Cocina']==1
+    assert req['Barra']==2 and req['Cocina']==2
     assert req['Maestro de ceremonias']==req['DJ']==req['Garrotero']==1
     assert not {'Baños','Poli','Puerta'}&req.keys()
 
@@ -300,7 +300,7 @@ def staff_scenario(guests,waiters,casinos=1):
 def test_required_positions_override_a_plan_with_zero_staff():
     s=staff_scenario(45,2);out=prepare_envelopes(s,'2026-11-17')
     counts={r:sum(a['role']==r for a in out['assignments']) for r in ROLES}
-    assert counts=={'Mesero':2,'Maestro de ceremonias':1,'DJ':1,'Cocina':1,'Baños':0,'Poli':0,'Puerta':0,'Barra':2,'Garrotero':1}
+    assert counts=={'Mesero':2,'Maestro de ceremonias':1,'DJ':1,'Cocina':2,'Baños':0,'Poli':0,'Puerta':0,'Barra':2,'Garrotero':1}
     assert all(a['payCents']==PAY_RATES[a['role']] for a in out['assignments'])
     assert prepare_envelopes(out,'2026-11-17')==out
 
@@ -347,9 +347,9 @@ def test_event_requires_guest_count_before_automatic_staffing():
 
 def test_fixed_rates_for_every_role_and_garrotero_is_supported():
     s=staff_scenario(20,1)
-    for role in ['Baños','Poli','Puerta','Cocina']:
+    for role in ['Baños','Poli','Puerta']:
         s['personnel'].append(dict(id=uid(),name=role+' de prueba',role=role,casino='Esmeralda'))
-        next(n for n in s['events'][0]['staffing'] if n['role']==role)['count']=2 if role=='Cocina' else 1
+        next(n for n in s['events'][0]['staffing'] if n['role']==role)['count']=1
     prepared=prepare_envelopes(s,'2026-11-17')
     assert len(prepared['assignments'])==11
     assert {a['role'] for a in prepared['assignments']}==set(ROLES)
@@ -541,15 +541,46 @@ def test_current_week_existing_turn_is_kept_and_past_unconfirmed_is_not_assigned
         assert not any(a['eventId']==old['id'] for a in out['assignments'])
 
 
-def test_optional_staff_can_be_missing_even_when_requested_and_kitchen_can_run_with_one():
+def test_optional_staff_can_be_missing_even_when_requested():
     source=staff_scenario(20,1)
     for need in source['events'][0]['staffing']:
-        if need['role'] in {'Baños','Poli','Puerta','Cocina'}: need['count']=2
+        if need['role'] in {'Baños','Poli','Puerta'}: need['count']=2
     result=prepare_envelopes(source,'2026-11-17')
     roles=[a['role'] for a in result['assignments']]
-    assert roles.count('Cocina')==1
+    assert roles.count('Cocina')==2
     assert not {'Baños','Poli','Puerta'}&set(roles)
     assert prepare_envelopes(result,'2026-11-17')==result
+
+
+@pytest.mark.parametrize('guests,garroteros',[(1,1),(100,1),(101,2),(200,2),(201,3)])
+def test_one_garrotero_per_hundred_guests(guests,garroteros):
+    assert staffing_requirements(guests)['Garrotero']==garroteros
+    if guests==101:
+        source=staff_scenario(guests,5)
+        source['personnel'].append(dict(id=uid(),name='Refuerzo garrotero',role='Garrotero',casino='Sophia'))
+        assigned=prepare_envelopes(source,'2026-11-17')
+        assert sum(a['role']=='Garrotero' for a in assigned['assignments'])==2
+
+
+@pytest.mark.parametrize('casinos,cooks',[(1,2),(2,2),(3,1),(4,1)])
+def test_kitchen_allocation_by_simultaneous_events(casinos,cooks):
+    source=staff_scenario(20,casinos,casinos)
+    cook_ids=set([p['id'] for p in source['personnel'] if p['role']=='Cocina'][:casinos*cooks])
+    source['personnel']=[p for p in source['personnel'] if p['role']!='Cocina' or p['id'] in cook_ids]
+    assigned=prepare_envelopes(source,'2026-11-17')
+    for event in assigned['events']:
+        assert sum(a['role']=='Cocina' and a['eventId']==event['id'] for a in assigned['assignments'])==cooks
+    assert prepare_envelopes(assigned,'2026-11-17')==assigned
+
+
+def test_kitchen_overlap_is_actual_time_across_midnight():
+    from backend import events_sharing_kitchen
+    a=event_on('2026-11-26','22:00',1)
+    b=event_on('2026-11-27','01:00',2)
+    adjacent=event_on('2026-11-27','03:00',3)
+    common=event_on('2026-11-27','02:59',4)
+    assert events_sharing_kitchen([a,b,adjacent])==set()
+    assert events_sharing_kitchen([a,b,common])=={e['id'] for e in (a,b,common)}
 
 
 def test_envelope_pays_after_last_shift_and_respects_attendance():
@@ -643,6 +674,24 @@ def test_closed_events_export_keeps_only_old_settled_events_and_linked_records()
         assert [payment['amount'] for payment in exported['staffPayments']]==[32000]
         assert validate(exported)==exported and snapshot==before
         assert 0<state_character_count(exported)<state_character_count(snapshot)<STATE_CHARACTER_LIMIT
+        from storage import MemoryStore
+        store=MemoryStore(snapshot,simulation_date=reference)
+        assert store.archive_closed_events(0,'admin')==(snapshot,0)
+        assert not store.list_archives()
+        enabled,revision=store.save({**snapshot,'archiveEnabled':True},0,'enable_archives','admin')
+        assert store.archive_closed_events(0,'encargado1')==(enabled,revision)
+        active,new_revision=store.archive_closed_events(revision,'encargado1')
+        assert new_revision==revision+1
+        assert {event['name'] for event in active['events']}=={case[0] for case in cases if case[0]!='eligible'}
+        assert active['personnel']==enabled['personnel']
+        assert [p['amount'] for p in active['staffPayments']]==[10000]
+        assert state_character_count(active)<state_character_count(enabled)
+        (archive_id,archive_day,count),=store.list_archives()
+        assert (archive_day,count)==(str(reference),1)
+        assert store.read_archive(archive_id)==exported
+        assert store.archive_closed_events(new_revision,'admin')==(active,new_revision)
+        assert len(store.list_archives())==1
+
 
 
 def test_configured_role_rates_apply_only_to_new_shifts_and_survive_a_replacement():
