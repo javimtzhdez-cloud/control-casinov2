@@ -132,7 +132,9 @@ def test_individual_accounts_and_admin_backups(monkeypatch):
         assert bool(at.get('file_uploader'))==(username=='admin')
         assert bool(at.get('download_button'))==(username=='admin')
         assert bool(at.get('progress'))==(username=='admin')
-        assert any(expander.label=='Recuperación de respaldos' for expander in at.expander)==(username=='admin')
+        assert any(expander.label=='Administración' for expander in at.expander)==(username=='admin')
+        assert [tab.label for tab in at.tabs] == (
+            ['Respaldos','Historial','Carga de registros','Pagas por puesto'] if username=='admin' else [])
         assert any(button.label=='Guardar regla de archivo' for button in at.button)==(username=='admin')
         assert bool(at.number_input)==(username=='admin')
         if username=='admin':

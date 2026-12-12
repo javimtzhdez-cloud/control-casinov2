@@ -52,11 +52,13 @@ def shared_store(config,runtime_version):
 
 def render_backup_recovery(store, revision, actor):
     timezone = ZoneInfo('America/Mexico_City')
-    with st.expander('Recuperación de respaldos', expanded='recovery_result' in st.session_state):
+    with st.container(border=True):
+        st.subheader('Recuperación de respaldos')
         if message := st.session_state.pop('recovery_result', None):
             st.success(message)
-        st.caption('Descarga una o varias copias de Google Drive y súbelas aquí para elegir cuál restaurar.')
-        files = st.file_uploader('Copias de Google Drive (.json.gz)', type=['gz'],
+        st.markdown('**1. Cargar una copia de Google Drive**')
+        st.caption('Descarga las copias de la carpeta de respaldos en Drive. Puedes cargar varias para comparar sus fechas.')
+        files = st.file_uploader('Archivos de respaldo (.json.gz)', type=['gz'],
                                  accept_multiple_files=True, key='recovery_files')
         options = {}
         for file in files:
@@ -69,15 +71,21 @@ def render_backup_recovery(store, revision, actor):
                 st.warning(f'No se pudo validar «{file.name}» como copia de Control Casino.')
         try:
             for key, created_at in store.list_recovery_backups():
-                options[key] = (created_at, f'Copia previa a una restauración · {key[-8:]}', None)
+                options[key] = (created_at, f'Copia guardada antes de restaurar · {key[-8:]}', None)
         except Exception:
             st.warning('No se pudieron consultar las copias guardadas antes de restauraciones anteriores.')
+        st.divider()
+        st.markdown('**2. Elegir y revisar una copia**')
         if not options:
+            st.caption('Las copias aparecerán aquí después de cargar un archivo válido.')
             return
+        st.caption('Fechas y horas de Ciudad de México. Las copias previas a otra restauración también aparecen aquí.')
         selected = st.selectbox(
             'Copia para restaurar', sorted(options, key=lambda key: options[key][0], reverse=True),
             index=None, placeholder='Elige una copia por fecha',
-            format_func=lambda key: f'{options[key][0].astimezone(timezone):%d/%m/%Y %H:%M:%S} · {options[key][1]}')
+            format_func=lambda key: (
+                f'{options[key][0].astimezone(timezone):%d/%m/%Y %H:%M:%S} · '
+                f'{"Drive · " if options[key][2] is not None else ""}{options[key][1]}'))
         if selected is None:
             return
         _, _, file = options[selected]
@@ -92,11 +100,23 @@ def render_backup_recovery(store, revision, actor):
         data = backup['active']['payload']
         history = sum(lot['event_count'] for lot in backup['archive'])
         customer_payments = sum(len(event.get('payments', [])) for event in data['events'])
-        st.write(f"**{len(data['events'])} eventos activos** · **{len(data['personnel'])} personas** · "
-                 f"**{len(data['assignments'])} turnos** · **{history} registros de eventos en el historial**")
-        st.caption(f"En datos activos · {customer_payments} cobros de eventos · {len(data['staffPayments'])} pagos al personal")
-        st.warning('La copia seleccionada reemplazará los datos activos y el historial. Antes de hacerlo, '
-                   'la app guardará el estado actual para que puedas recuperarlo desde aquí.')
+        active_column, history_column = st.columns(2, gap='medium')
+        with active_column:
+            st.markdown(f"""**Datos activos en la copia**
+
+- Eventos · {len(data['events'])}
+- Personas · {len(data['personnel'])}
+- Turnos · {len(data['assignments'])}
+- Cobros a clientes · {customer_payments}
+- Pagos al personal · {len(data['staffPayments'])}""")
+        with history_column:
+            st.markdown(f"""**Historial en la copia**
+
+- Registros de eventos archivados · {history}""")
+        st.divider()
+        st.markdown('**3. Confirmar la restauración**')
+        st.warning('La copia elegida reemplaza los datos activos y el historial. La app guarda primero una copia del estado actual. '
+                   'Puedes elegir esa copia en el paso 2 si necesitas volver atrás.')
         with st.form('confirm_recovery_' + str(revision) + '_' + selected, clear_on_submit=True):
             confirmed = st.checkbox('Confirmo que quiero restaurar esta copia completa')
             submitted = st.form_submit_button('Restaurar copia seleccionada')
@@ -116,6 +136,135 @@ def render_backup_recovery(store, revision, actor):
             st.session_state.pop('reply', None)
             st.session_state['recovery_result'] = 'Copia restaurada. El estado anterior está disponible en el selector.'
             st.rerun()
+
+
+def render_staff_pay_rates(store, snapshot, revision, actor):
+    st.subheader('Tarifas del personal')
+    st.caption('Importes en pesos mexicanos por turno nuevo. Los turnos ya asignados conservan su paga.')
+    rates=rules.staff_pay_rates(snapshot)
+    with st.form('staff_pay_rates'):
+        left,right=st.columns(2)
+        fields={}
+        for index,role in enumerate(rules.ROLES):
+            fields[role]=(left if index%2==0 else right).number_input(
+                rules.ROLE_LABELS.get(role,role),min_value=0.0,max_value=1_000_000_000.0,
+                value=rates[role]/100,step=0.01,format='%.2f',key=f'staff_pay_{index}')
+        save_rates=st.form_submit_button('Guardar pagas')
+    if save_rates:
+        try:
+            changed=rules.update_staff_pay_rates(snapshot,{role:rules.cents(str(value)) for role,value in fields.items()})
+            if changed!=snapshot:
+                store.save(changed,revision,'rates_'+rules.uid(),actor)
+                st.session_state['staff_pay_saved']=True
+                st.rerun()
+            st.success('Pagas guardadas.')
+        except Conflict:
+            st.error('Otra sesión guardó cambios. Revisa las tarifas actuales antes de intentar de nuevo.')
+        except ValueError as error: st.error(str(error))
+        except Exception: st.error('No se pudo confirmar el guardado de las tarifas.')
+    elif st.session_state.pop('staff_pay_saved',False):
+        st.success('Pagas guardadas.')
+
+
+def render_event_history(store, snapshot, revision, actor):
+    st.subheader('Archivo automático')
+    with st.form('event_archive_settings'):
+        enabled=st.checkbox('Archivar automáticamente los eventos cerrados después de 30 días',
+            value=snapshot.get('archiveEnabled',False))
+        st.caption('Los eventos realizados y liquidados salen del calendario activo y quedan disponibles en el historial.')
+        save_archive=st.form_submit_button('Guardar regla de archivo')
+    if save_archive:
+        try:
+            new_settings={**snapshot,'archiveEnabled':enabled}
+            store.save(new_settings,revision,'archivo_regla_'+rules.uid(),actor)
+            st.rerun()
+        except Conflict:
+            st.error('Otra sesión guardó cambios. Revisa la configuración e intenta de nuevo.')
+        except Exception:
+            st.error('No se pudo guardar la regla de archivo.')
+    st.divider()
+    st.subheader('Descargar del historial')
+    try:
+        archives=store.list_archives()
+        if archives:
+            choice=st.selectbox('Archivo histórico',range(len(archives)),
+                format_func=lambda i:f'{archives[i][1]} · {archives[i][2]} eventos · {archives[i][0][-8:]}',
+                index=None,placeholder='Elige un lote para descargar')
+            if choice is not None:
+                archive_id,day,_=archives[choice]
+                historic=store.read_archive(archive_id)
+                if historic is not None:
+                    st.download_button('Descargar archivo histórico',json.dumps(historic,ensure_ascii=False,indent=2),
+                        file_name=f'calderon-historico-{day}-{archive_id[-8:]}.json',mime='application/json')
+        else:
+            st.caption('Todavía no hay lotes archivados.')
+    except Exception:
+        st.warning('No se pudo cargar el historial de archivos.')
+    st.divider()
+    st.subheader('Exportar eventos cerrados del calendario')
+    archive=rules.closed_events_export(snapshot)
+    count=len(archive['events'])
+    st.caption(f'{count} eventos para exportar. Incluye eventos realizados y liquidados que terminaron hace al menos 30 días.')
+    if count:
+        st.download_button('Exportar eventos cerrados',json.dumps(archive,ensure_ascii=False,indent=2),
+            file_name=f'calderon-eventos-cerrados-{today()}.json',mime='application/json')
+
+
+def render_directory_import(store, snapshot, revision, actor):
+    st.subheader('Importar eventos y personal')
+    st.caption('Por defecto, se agregan registros nuevos y se omiten coincidencias y cruces de horario.')
+    replace=st.checkbox('Sustituir los eventos y el personal activos',key='replace_directory')
+    if replace:
+        st.warning('Los eventos, el personal, los turnos y los pagos activos pasarán al historial. Las tarifas y la configuración se conservan.')
+    batch=st.file_uploader('Archivo JSON de eventos y personal',type=['json'],key='directory_import_file')
+    if batch is not None:
+        try:
+            batch_data=json.loads(batch.getvalue())
+            if replace:
+                candidate=rules.prepare_directory_replacement(snapshot,batch_data)
+                events,people=len(candidate['events']),len(candidate['personnel'])
+                st.write(f'Quedarán activos **{events} eventos** y **{people} personas**.')
+                st.write(f'Pasarán al respaldo **{len(snapshot["events"])} eventos** y **{len(snapshot["personnel"])} personas**, con sus turnos y pagos.')
+                confirmed=st.checkbox('Confirmo la sustitución y el respaldo de los registros anteriores',
+                                     key='confirm_directory_'+str(revision)+'_'+hashlib.sha256(batch.getvalue()).hexdigest())
+                if st.button('Respaldar y sustituir registros',disabled=not confirmed or candidate==snapshot):
+                    store.replace_directory(batch_data,revision,'sustituir_'+str(revision)+'_'+hashlib.sha256(batch.getvalue()).hexdigest(),actor)
+                    st.session_state['ui_epoch']=st.session_state.get('ui_epoch',0)+1
+                    st.session_state['directory_import_result']=f'Quedaron activos {events} eventos y {people} personas. Los registros anteriores se conservaron en el Archivo histórico.'
+                    st.rerun()
+            else:
+                candidate,summary=rules.prepare_directory_import(snapshot,batch_data)
+                events,people=summary['eventsAdded'],summary['personnelAdded']
+                st.write(f'Listos para agregar: **{events} eventos** y **{people} personas**.')
+                if summary['review']:
+                    st.caption('Estos registros se omitirán. Puedes revisar las coincidencias en el directorio o calendario.')
+                    st.dataframe(summary['review'],hide_index=True)
+                if st.button('Agregar registros nuevos',disabled=not (events or people)):
+                    store.save(candidate,revision,'directory_import_'+rules.uid(),actor)
+                    st.session_state['directory_import_result']=f'Se agregaron {events} eventos y {people} personas.'
+                    st.rerun()
+        except Conflict:
+            st.error('La base cambió en otra sesión. Revisa la lista antes de volver a intentar.')
+        except (ValueError,TypeError,KeyError) as error:
+            st.error(str(error) if isinstance(error,ValueError) else 'Usa un archivo JSON de Calderón sin asignaciones ni pagos.')
+        except Exception:
+            st.error('No se pudo confirmar la carga. Actualiza y revisa los registros antes de repetir.')
+    if saved_import:=st.session_state.pop('directory_import_result',None):st.success(saved_import)
+
+
+def render_manual_backup(store, snapshot, revision, actor):
+    st.caption('Incluye los datos activos. Usa la copia completa de Drive para recuperar también el historial.')
+    st.download_button('Descargar respaldo JSON',json.dumps(snapshot,ensure_ascii=False,indent=2),file_name='calderon-respaldo.json',mime='application/json')
+    st.divider()
+    uploaded=st.file_uploader('Importar respaldo Calderón 2 a una base vacía',type=['json'])
+    if uploaded is not None and st.button('Importar respaldo'):
+        try:
+            if any(snapshot[k] for k in ['events','personnel','assignments','staffPayments']):raise ValueError('Sólo se importa a una base vacía.')
+            restored=json.loads(uploaded.getvalue())
+            if isinstance(restored,dict): restored.pop('archiveEnabled',None)
+            store.save(restored,revision,'restore_'+hashlib.sha256(uploaded.getvalue()).hexdigest(),actor)
+            st.session_state['ui_epoch']=st.session_state.get('ui_epoch',0)+1;st.rerun()
+        except Exception as error: st.error(str(error) if isinstance(error,ValueError) else 'No se pudo confirmar la importación.')
 
 
 try: settings=dict(st.secrets)
@@ -143,6 +292,8 @@ if mode=='compartido':
     c1.caption('Modo compartido · '+str(account.get('nombre',actor))+' · '+('Administrador' if is_admin else 'Encargado'))
     if c2.button('Cerrar sesión'):
         st.session_state.clear();st.rerun()
+    if is_admin:
+        admin_panel = st.container()
 else:
     actor='pruebas'
     is_admin=False
@@ -252,131 +403,32 @@ if last_pdf.get('pdf'):
 if last_pdf.get('contractPdf'):
     st.download_button('Descargar contrato PDF',base64.b64decode(last_pdf['contractPdf']),file_name=last_pdf['filename'],mime='application/pdf')
 
-if is_admin or mode=='pruebas':
-    with st.expander('Pagas por puesto'):
-        st.caption('Importes en pesos mexicanos por turno nuevo. Los turnos ya asignados conservan su paga.')
-        rates=rules.staff_pay_rates(snapshot)
-        with st.form('staff_pay_rates'):
-            left,right=st.columns(2)
-            fields={}
-            for index,role in enumerate(rules.ROLES):
-                fields[role]=(left if index%2==0 else right).number_input(
-                    rules.ROLE_LABELS.get(role,role),min_value=0.0,max_value=1_000_000_000.0,
-                    value=rates[role]/100,step=0.01,format='%.2f',key=f'staff_pay_{index}')
-            save_rates=st.form_submit_button('Guardar pagas')
-        if save_rates:
-            try:
-                changed=rules.update_staff_pay_rates(snapshot,{role:rules.cents(str(value)) for role,value in fields.items()})
-                if changed!=snapshot:
-                    store.save(changed,revision,'rates_'+rules.uid(),actor)
-                    st.session_state['staff_pay_saved']=True
-                    st.rerun()
-                st.success('Pagas guardadas.')
-            except Conflict:
-                st.error('Otra sesión guardó cambios. Revisa las tarifas actuales antes de intentar de nuevo.')
-            except ValueError as error: st.error(str(error))
-            except Exception: st.error('No se pudo confirmar el guardado de las tarifas.')
-        elif st.session_state.pop('staff_pay_saved',False):
-            st.success('Pagas guardadas.')
 if is_admin:
-    render_backup_recovery(store, revision, actor)
-if is_admin or mode=='pruebas':
-    with st.expander('Respaldo de la base' if is_admin else 'Respaldo y pruebas'):
-        st.download_button('Descargar respaldo JSON',json.dumps(snapshot,ensure_ascii=False,indent=2),file_name='calderon-respaldo.json',mime='application/json')
-        if is_admin:
-            used=rules.state_character_count(snapshot)
-            limit=rules.STATE_CHARACTER_LIMIT
-            st.progress(min(used/limit,1.0),text=f'{used:,} de {limit:,} caracteres del límite de la app')
-            st.caption('Este indicador mide tus registros activos; no mide el espacio total de Supabase.')
-            if used>=0.8*limit:
-                st.warning('Tus registros se están acercando al límite de la app.')
-            archive=rules.closed_events_export(snapshot)
-            count=len(archive['events'])
-            st.caption(f'{count} eventos para exportar. Se incluyen eventos realizados que terminaron hace al menos 30 días y están liquidados.')
-            if count:
-                st.download_button('Exportar eventos cerrados',json.dumps(archive,ensure_ascii=False,indent=2),
-                    file_name=f'calderon-eventos-cerrados-{today()}.json',mime='application/json')
-        if is_admin:
-            with st.form('event_archive_settings'):
-                enabled=st.checkbox('Archivar automáticamente los eventos cerrados después de 30 días',
-                    value=snapshot.get('archiveEnabled',False))
-                st.caption('Sólo se mueven eventos realizados y liquidados. Salen del calendario activo y se conservan en el historial descargable de Supabase.')
-                save_archive=st.form_submit_button('Guardar regla de archivo')
-            if save_archive:
-                try:
-                    new_settings={**snapshot,'archiveEnabled':enabled}
-                    store.save(new_settings,revision,'archivo_regla_'+rules.uid(),actor)
-                    st.rerun()
-                except Conflict:
-                    st.error('Otra sesión guardó cambios. Revisa la configuración e intenta de nuevo.')
-                except Exception:
-                    st.error('No se pudo guardar la regla de archivo.')
-            try:
-                archives=store.list_archives()
-                if archives:
-                    choice=st.selectbox('Archivo histórico',range(len(archives)),
-                        format_func=lambda i:f'{archives[i][1]} · {archives[i][2]} eventos · {archives[i][0][-8:]}',
-                        index=None,placeholder='Elige un lote para descargar')
-                    if choice is not None:
-                        archive_id,day,_=archives[choice]
-                        historic=store.read_archive(archive_id)
-                        if historic is not None:
-                            st.download_button('Descargar archivo histórico',json.dumps(historic,ensure_ascii=False,indent=2),
-                                file_name=f'calderon-historico-{day}-{archive_id[-8:]}.json',mime='application/json')
-            except Exception:
-                st.warning('No se pudo cargar el historial de archivos.')
-        if is_admin:
-            st.divider()
-            st.markdown('**Cargar eventos y personal desde un archivo**')
-            replace=st.checkbox('Sustituir los eventos y el personal activos',key='replace_directory')
-            if replace:
-                st.caption('El calendario, el personal, los turnos y los pagos actuales pasan al Archivo histórico. Se conservan las tarifas y la configuración.')
-            else:
-                st.caption('Se agregan los registros nuevos. Los existentes, los posibles duplicados y los horarios en conflicto se conservan sin cambios.')
-            batch=st.file_uploader('Archivo JSON de eventos y personal',type=['json'],key='directory_import_file')
-            if batch is not None:
-                try:
-                    batch_data=json.loads(batch.getvalue())
-                    if replace:
-                        candidate=rules.prepare_directory_replacement(snapshot,batch_data)
-                        events,people=len(candidate['events']),len(candidate['personnel'])
-                        st.write(f'Quedarán activos **{events} eventos** y **{people} personas**.')
-                        st.write(f'Pasarán al respaldo **{len(snapshot["events"])} eventos** y **{len(snapshot["personnel"])} personas**, con sus turnos y pagos.')
-                        confirmed=st.checkbox('Confirmo la sustitución y el respaldo de los registros anteriores',
-                                             key='confirm_directory_'+str(revision)+'_'+hashlib.sha256(batch.getvalue()).hexdigest())
-                        if st.button('Respaldar y sustituir registros',disabled=not confirmed or candidate==snapshot):
-                            store.replace_directory(batch_data,revision,'sustituir_'+str(revision)+'_'+hashlib.sha256(batch.getvalue()).hexdigest(),actor)
-                            st.session_state['ui_epoch']=st.session_state.get('ui_epoch',0)+1
-                            st.session_state['directory_import_result']=f'Quedaron activos {events} eventos y {people} personas. Los registros anteriores se conservaron en el Archivo histórico.'
-                            st.rerun()
-                    else:
-                        candidate,summary=rules.prepare_directory_import(snapshot,batch_data)
-                        events,people=summary['eventsAdded'],summary['personnelAdded']
-                        st.write(f'Listos para agregar: **{events} eventos** y **{people} personas**.')
-                        if summary['review']:
-                            st.caption('Estos registros se omitirán. Puedes revisar las coincidencias en el directorio o calendario.')
-                            st.dataframe(summary['review'],hide_index=True)
-                        if st.button('Agregar registros nuevos',disabled=not (events or people)):
-                            store.save(candidate,revision,'directory_import_'+rules.uid(),actor)
-                            st.session_state['directory_import_result']=f'Se agregaron {events} eventos y {people} personas.'
-                            st.rerun()
-                except Conflict:
-                    st.error('La base cambió en otra sesión. Revisa la lista antes de volver a intentar.')
-                except (ValueError,TypeError,KeyError) as error:
-                    st.error(str(error) if isinstance(error,ValueError) else 'Usa un archivo JSON de Calderón sin asignaciones ni pagos.')
-                except Exception:
-                    st.error('No se pudo confirmar la carga. Actualiza y revisa los registros antes de repetir.')
-            if saved_import:=st.session_state.pop('directory_import_result',None):st.success(saved_import)
-        uploaded=st.file_uploader('Importar respaldo Calderón 2 a una base vacía',type=['json'])
-        if uploaded is not None and st.button('Importar respaldo'):
-            try:
-                if any(snapshot[k] for k in ['events','personnel','assignments','staffPayments']):raise ValueError('Sólo se importa a una base vacía.')
-                restored=json.loads(uploaded.getvalue())
-                if isinstance(restored,dict): restored.pop('archiveEnabled',None)
-                store.save(restored,revision,'restore_'+hashlib.sha256(uploaded.getvalue()).hexdigest(),actor)
-                st.session_state['ui_epoch']=st.session_state.get('ui_epoch',0)+1;st.rerun()
-            except Exception as error: st.error(str(error) if isinstance(error,ValueError) else 'No se pudo confirmar la importación.')
-        if mode=='pruebas':
-            confirm=st.checkbox('Confirmo que quiero vaciar sólo esta sesión de pruebas')
-            if st.button('Vaciar pruebas',disabled=not confirm):
-                st.session_state['ui_epoch']=st.session_state.get('ui_epoch',0)+1;st.session_state['test_store']=MemoryStore();st.session_state.pop('reply',None);st.session_state.pop('last_request',None);st.rerun()
+    with admin_panel, st.expander('Administración', expanded='recovery_result' in st.session_state):
+        backup_tab, history_tab, import_tab, pay_tab = st.tabs(
+            ['Respaldos', 'Historial', 'Carga de registros', 'Pagas por puesto'])
+        with backup_tab:
+            render_backup_recovery(store, revision, actor)
+            with st.expander('Copia manual de los datos activos (.json)'):
+                render_manual_backup(store, snapshot, revision, actor)
+            with st.expander('Espacio de los datos activos'):
+                used = rules.state_character_count(snapshot)
+                limit = rules.STATE_CHARACTER_LIMIT
+                st.progress(min(used/limit,1.0), text=f'{used:,} de {limit:,} caracteres del límite de la app')
+                st.caption('Mide los registros activos que gestiona la app. El almacenamiento total se consulta en Supabase.')
+                if used >= 0.8*limit:
+                    st.warning('Los registros activos se están acercando al límite de la app.')
+        with history_tab:
+            render_event_history(store, snapshot, revision, actor)
+        with import_tab:
+            render_directory_import(store, snapshot, revision, actor)
+        with pay_tab:
+            render_staff_pay_rates(store, snapshot, revision, actor)
+elif mode == 'pruebas':
+    with st.expander('Pagas por puesto'):
+        render_staff_pay_rates(store, snapshot, revision, actor)
+    with st.expander('Respaldo y pruebas'):
+        render_manual_backup(store, snapshot, revision, actor)
+        confirm=st.checkbox('Confirmo que quiero vaciar sólo esta sesión de pruebas')
+        if st.button('Vaciar pruebas',disabled=not confirm):
+            st.session_state['ui_epoch']=st.session_state.get('ui_epoch',0)+1;st.session_state['test_store']=MemoryStore();st.session_state.pop('reply',None);st.session_state.pop('last_request',None);st.rerun()
