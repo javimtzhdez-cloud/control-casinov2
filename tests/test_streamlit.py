@@ -92,15 +92,23 @@ def test_event_autosave_updates_only_the_event_and_rejects_old_revision():
 def test_individual_accounts_and_admin_backups(monkeypatch):
     from types import SimpleNamespace
     import calderon_runtime
-    from storage import MemoryStore
+    from datetime import datetime, timezone
+    from storage import BACKUP_FORMAT, MemoryStore, validate_backup
+    from backend import empty_state
 
     live_runtime=calderon_runtime.load_runtime(ROOT)
     class TestPostgres(MemoryStore):
         def __init__(self,config): super().__init__()
         def initialize(self): pass
+        def list_recovery_backups(self): return [('prueba',datetime(2026,12,12,9,tzinfo=timezone.utc))]
+        def read_recovery_backup(self,key):
+            return {'format':BACKUP_FORMAT,'exportedAt':'2026-12-12T09:00:00Z',
+                    'active':{'id':1,'revision':0,'payload':empty_state()},'archive':[]}
+        def restore_backup(self,backup,expected,request_id,actor):
+            return self.save(backup['active']['payload'],expected,request_id,actor)
 
     storage=SimpleNamespace(MemoryStore=MemoryStore,PostgresStore=TestPostgres,
-                            Conflict=live_runtime.storage.Conflict)
+                            Conflict=live_runtime.storage.Conflict,validate_backup=validate_backup)
     monkeypatch.setattr(calderon_runtime,'load_runtime',lambda root:SimpleNamespace(
         backend=live_runtime.backend,printing=live_runtime.printing,storage=storage,version='test_accounts'))
 
@@ -124,6 +132,7 @@ def test_individual_accounts_and_admin_backups(monkeypatch):
         assert bool(at.get('file_uploader'))==(username=='admin')
         assert bool(at.get('download_button'))==(username=='admin')
         assert bool(at.get('progress'))==(username=='admin')
+        assert any(expander.label=='Recuperación de respaldos' for expander in at.expander)==(username=='admin')
         assert any(button.label=='Guardar regla de archivo' for button in at.button)==(username=='admin')
         assert bool(at.number_input)==(username=='admin')
         if username=='admin':
@@ -131,6 +140,13 @@ def test_individual_accounts_and_admin_backups(monkeypatch):
             next(button for button in at.button if button.label=='Guardar pagas').click().run()
             assert not at.exception and any(message.value=='Pagas guardadas.' for message in at.success)
             assert next(field for field in at.number_input if field.label=='Mesero').value==420.50
+            next(field for field in at.selectbox if field.label=='Copia para restaurar').select('prueba').run()
+            restore_label='Restaurar copia seleccionada'
+            next(button for button in at.button if button.label==restore_label).click().run()
+            assert any('Marca la confirmación' in message.value for message in at.info)
+            next(field for field in at.checkbox if field.label.startswith('Confirmo que quiero restaurar')).check()
+            next(button for button in at.button if button.label==restore_label).click().run()
+            assert not at.exception and any('Copia restaurada' in message.value for message in at.success)
 
         next(button for button in at.button if button.label=='Cerrar sesión').click().run()
         assert not at.get('bidi_component')

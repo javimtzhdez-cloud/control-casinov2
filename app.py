@@ -49,6 +49,75 @@ def login(users):
 def shared_store(config,runtime_version):
     result=PostgresStore(config);result.initialize();return result
 
+
+def render_backup_recovery(store, revision, actor):
+    timezone = ZoneInfo('America/Mexico_City')
+    with st.expander('Recuperación de respaldos', expanded='recovery_result' in st.session_state):
+        if message := st.session_state.pop('recovery_result', None):
+            st.success(message)
+        st.caption('Descarga una o varias copias de Google Drive y súbelas aquí para elegir cuál restaurar.')
+        files = st.file_uploader('Copias de Google Drive (.json.gz)', type=['gz'],
+                                 accept_multiple_files=True, key='recovery_files')
+        options = {}
+        for file in files:
+            try:
+                compressed = file.getvalue()
+                _, exported_at = runtime.storage.read_drive_backup(compressed)
+                digest = hashlib.sha256(compressed).hexdigest()
+                options['drive_' + digest] = (exported_at, file.name, file)
+            except ValueError:
+                st.warning(f'No se pudo validar «{file.name}» como copia de Control Casino.')
+        try:
+            for key, created_at in store.list_recovery_backups():
+                options[key] = (created_at, f'Copia previa a una restauración · {key[-8:]}', None)
+        except Exception:
+            st.warning('No se pudieron consultar las copias guardadas antes de restauraciones anteriores.')
+        if not options:
+            return
+        selected = st.selectbox(
+            'Copia para restaurar', sorted(options, key=lambda key: options[key][0], reverse=True),
+            index=None, placeholder='Elige una copia por fecha',
+            format_func=lambda key: f'{options[key][0].astimezone(timezone):%d/%m/%Y %H:%M:%S} · {options[key][1]}')
+        if selected is None:
+            return
+        _, _, file = options[selected]
+        try:
+            if file is None:
+                backup, _ = runtime.storage.validate_backup(store.read_recovery_backup(selected))
+            else:
+                backup, _ = runtime.storage.read_drive_backup(file.getvalue())
+        except Exception:
+            st.error('No se pudo abrir la copia seleccionada.')
+            return
+        data = backup['active']['payload']
+        history = sum(lot['event_count'] for lot in backup['archive'])
+        customer_payments = sum(len(event.get('payments', [])) for event in data['events'])
+        st.write(f"**{len(data['events'])} eventos activos** · **{len(data['personnel'])} personas** · "
+                 f"**{len(data['assignments'])} turnos** · **{history} registros de eventos en el historial**")
+        st.caption(f"En datos activos · {customer_payments} cobros de eventos · {len(data['staffPayments'])} pagos al personal")
+        st.warning('La copia seleccionada reemplazará los datos activos y el historial. Antes de hacerlo, '
+                   'la app guardará el estado actual para que puedas recuperarlo desde aquí.')
+        with st.form('confirm_recovery_' + str(revision) + '_' + selected, clear_on_submit=True):
+            confirmed = st.checkbox('Confirmo que quiero restaurar esta copia completa')
+            submitted = st.form_submit_button('Restaurar copia seleccionada')
+        if submitted:
+            if not confirmed:
+                st.info('Marca la confirmación antes de restaurar.')
+                return
+            try:
+                store.restore_backup(backup, revision, 'restauracion_' + rules.uid(), actor)
+            except Conflict:
+                st.error('Otra sesión guardó cambios. Recarga y revisa la copia antes de confirmar nuevamente.')
+                return
+            except Exception:
+                st.error('No se pudo confirmar la restauración. Actualiza y revisa los datos antes de repetir.')
+                return
+            st.session_state['ui_epoch'] = st.session_state.get('ui_epoch', 0) + 1
+            st.session_state.pop('reply', None)
+            st.session_state['recovery_result'] = 'Copia restaurada. El estado anterior está disponible en el selector.'
+            st.rerun()
+
+
 try: settings=dict(st.secrets)
 except (FileNotFoundError,st.errors.StreamlitSecretNotFoundError): settings={}
 mode=settings.get('app',{}).get('modo','pruebas')
@@ -209,6 +278,8 @@ if is_admin or mode=='pruebas':
             except Exception: st.error('No se pudo confirmar el guardado de las tarifas.')
         elif st.session_state.pop('staff_pay_saved',False):
             st.success('Pagas guardadas.')
+if is_admin:
+    render_backup_recovery(store, revision, actor)
 if is_admin or mode=='pruebas':
     with st.expander('Respaldo de la base' if is_admin else 'Respaldo y pruebas'):
         st.download_button('Descargar respaldo JSON',json.dumps(snapshot,ensure_ascii=False,indent=2),file_name='calderon-respaldo.json',mime='application/json')
