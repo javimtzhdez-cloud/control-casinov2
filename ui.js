@@ -1,14 +1,15 @@
 export default function({parentElement,data,setTriggerValue}) {
 const root=parentElement.querySelector('#calderon-design');
   if(root.__calderon){root.__calderon.receive(data,setTriggerValue);return;}
-  const bridge={data,emit:setTriggerValue,today:data.today,revision:data.revision,pending:null};
-  const assignments=[];const staffPayments=[];let preparedEnvelopes;let eventAutosave=null;
+  const bridge={data,emit:setTriggerValue,today:data.today,revision:data.revision,pending:null,receivedAt:performance.now()};
+  const assignments=[];const staffPayments=[];let preparedEnvelopes;let envelopesPreparedWeek;let eventAutosave=null;
+  let displayedEnvelopeWeek, envelopeRolloverTimer;
   function nextKey(){return globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+'_'+Math.random().toString(36).slice(2);}
   const syncbar=document.createElement('div');syncbar.className='oc-syncbar';
   syncbar.innerHTML='<span id="oc-sync-status" role="status">Datos cargados</span><button type="button" class="cursor-interaction">Actualizar</button>';
   root.prepend(syncbar);
   function status(message,error=false){const node=root.querySelector('#oc-sync-status');node.textContent=message;node.classList.toggle('oc-sync-error',error);}
-  function snapshot(){return {version:2,personnel:JSON.parse(JSON.stringify(personnel)),events:states.flatMap(s=>s.events.map(e=>({...e,casinoId:s.id}))),assignments:JSON.parse(JSON.stringify(assignments)),staffPayments:JSON.parse(JSON.stringify(staffPayments)),...(preparedEnvelopes?{preparedEnvelopes}:{})};}
+  function snapshot(){return {version:2,personnel:JSON.parse(JSON.stringify(personnel)),events:states.flatMap(s=>s.events.map(e=>({...e,casinoId:s.id}))),assignments:JSON.parse(JSON.stringify(assignments)),staffPayments:JSON.parse(JSON.stringify(staffPayments)),...(preparedEnvelopes?{preparedEnvelopes}:{}),...(envelopesPreparedWeek?{envelopesPreparedWeek}:{})};}
   function command(type,extra={}){
     if(bridge.pending)return;
     const id=nextKey();bridge.pending=id;bridge.pendingType=type;bridge.pendingLabel=extra.label;status('Guardando…');if(type==='prepare_envelopes'){root.querySelector('#oc-prepare-result').textContent='Preparando personal y sobres…';}root.setAttribute('aria-busy','true');
@@ -26,12 +27,17 @@ const root=parentElement.querySelector('#calderon-design');
     assignments.splice(0,assignments.length,...saved.assignments.map(a=>({...a})));
     staffPayments.splice(0,staffPayments.length,...saved.staffPayments.map(p=>({...p})));
     preparedEnvelopes=saved.preparedEnvelopes;
+    envelopesPreparedWeek=saved.envelopesPreparedWeek;
     if(currentEvent){const found=states.flatMap(s=>s.events).find(e=>String(e.id)===String(currentEvent.id));currentEvent=found||null;}
   }
   function receive(update,emit){
-    bridge.emit=emit;bridge.today=update.today;bridge.revision=update.revision;bridge.data=update;
+    const envelopesVisible=!root.querySelector('[data-oc-panel=pagos]').hidden;
+    bridge.emit=emit;bridge.today=update.today;bridge.revision=update.revision;bridge.data=update;bridge.receivedAt=performance.now();
     const reply=update.reply;
-    if(!reply||reply.id!==bridge.pending)return;
+    if(!reply||reply.id!==bridge.pending){
+      if(envelopesVisible&&!bridge.pending){hydrate(update.snapshot);renderEnvelopes();}
+      return;
+    }
     bridge.pending=null;root.removeAttribute('aria-busy');root.querySelectorAll('main, .oc-header').forEach(el=>{el.inert=false;});
     const savedEvent=bridge.pendingType==='save_event';
     if(savedEvent)eventAutosave?.settle(reply);
@@ -47,7 +53,7 @@ const root=parentElement.querySelector('#calderon-design');
         renderStaff();
       }
     }
-    if(!root.querySelector('[data-oc-panel=pagos]').hidden)renderEnvelopes();
+    if(envelopesVisible)renderEnvelopes();
     if(!root.querySelector('[data-oc-panel=personal]').hidden)renderStaffTools();
     if(!root.querySelector('[data-oc-panel=equipo]').hidden&&reply.ok)renderWeeklyPlans();
     if(bridge.pendingType==='save_staffing_plan'){
@@ -61,7 +67,7 @@ const root=parentElement.querySelector('#calderon-design');
     }
     root.querySelector('#oc-ready-pdf').hidden=true;
     root.querySelector('#oc-ready-contract')?.setAttribute('hidden','');
-    if(reply.pdf){
+    if(reply.pdf&&reply.week===envelopeWeek().start){
       const a=root.querySelector('#oc-ready-pdf');a.href='data:application/pdf;base64,'+reply.pdf;a.download=reply.filename;a.hidden=false;
     }
     if(reply.contractPdf){const a=root.querySelector('#oc-ready-contract');if(a){a.href='data:application/pdf;base64,'+reply.contractPdf;a.download=reply.filename;a.hidden=false;}}
@@ -80,6 +86,7 @@ const root=parentElement.querySelector('#calderon-design');
     panels.forEach(panel=>{panel.hidden=panel.dataset.ocPanel!==page;});
     const activeRoute=page==='configurar'?'eventos':page;
     if(page==='pagos')renderEnvelopes();
+    else clearTimeout(envelopeRolloverTimer);
     if(page==='personal')renderStaffTools();
     if(page==='equipo')renderWeeklyPlans();
     if(page==='disponibilidad'||page==='eventos'){
@@ -651,7 +658,14 @@ const root=parentElement.querySelector('#calderon-design');
   renderPersonnel();
   function eventById(id){return states.flatMap(s=>s.events).find(e=>String(e.id)===String(id));}
   function staffPaid(id,cutoff=bridge.today){return staffPayments.filter(p=>String(p.assignmentId)===String(id)&&p.date<=cutoff).reduce((sum,p)=>sum+p.amount,0);}
-  function weekDates(){const [y,m,d]=bridge.today.split('-').map(Number);const day=new Date(y,m-1,d,12);const monday=d-(day.getDay()+6)%7;return {start:isoDate(y,m-1,monday),next:isoDate(y,m-1,monday+7),end:isoDate(y,m-1,monday+14)};}
+  function weekDates(reference=bridge.today){const [y,m,d]=reference.split('-').map(Number);const day=new Date(y,m-1,d,12);const monday=d-(day.getDay()+6)%7;return {start:isoDate(y,m-1,monday),next:isoDate(y,m-1,monday+7),end:isoDate(y,m-1,monday+14)};}
+  function envelopeWeek(){
+    // El servidor envía la hora de Ciudad de México. Se suma el tiempo
+    // transcurrido para que la vista cambie de semana aunque quede abierta.
+    const time=Date.parse(bridge.data.now+'Z')+performance.now()-bridge.receivedAt;
+    const week=weekDates(Number.isFinite(time)?new Date(time).toISOString().slice(0,10):bridge.today);
+    return {...week,rolloverDelay:Date.parse(week.next+'T00:00:00Z')-time};
+  }
   function spacingConflict(e,start,end){
     const gap=6*3600000;
     const wallTime=value=>Date.parse(value+'Z');
@@ -787,16 +801,11 @@ const root=parentElement.querySelector('#calderon-design');
     try{await navigator.clipboard.writeText(replacementMessage.value);replacementStatus.textContent='Aviso copiado.';}
     catch{replacementMessage.select();replacementStatus.textContent='Seleccioné el aviso para que puedas copiarlo.';}
   });
-  function envelopeRows(includePrevious=false){
-    const current=weekDates();const windows=[current];
-    if(includePrevious){
-      const day=new Date(current.start+'T12:00:00');day.setDate(day.getDate()-7);
-      windows.unshift({start:isoDate(day.getFullYear(),day.getMonth(),day.getDate()),next:current.start,end:current.next});
-    }
+  function envelopeRows(week=weekDates()){
     const paid=new Map();
     staffPayments.forEach(p=>paid.set(String(p.assignmentId),(paid.get(String(p.assignmentId))||0)+p.amount));
     const dateOrder=(a,b)=>(a.startDate+a.startTime).localeCompare(b.startDate+b.startTime);
-    return windows.flatMap(week=>personnel.map(person=>{
+    return personnel.map(person=>{
       const jobs=[],future=[],absences=[];
       const saved=preparedEnvelopes?.find(r=>String(r.personId)===String(person.id)&&r.week===week.start);
       if(saved){
@@ -823,7 +832,7 @@ const root=parentElement.querySelector('#calderon-design');
       return {person,week:week.start,amount:jobs.reduce((s,j)=>s+j.balance,0),jobs,future,next,
         absent:absences.length>0,changed:!!saved&&saved.signature!==signature,
         ready:jobs.length>0&&jobs.every(j=>j.event.completed),delivery:deliveryEvent?.endDate,deliveryEvent,deliveryCasinoId:deliveryEvent?.casinoId};
-    }).filter(e=>week.start===current.start||e.amount>0));
+    });
   }
   function requiredStaff(event){
     const people=Number(event.details?.personas)||0,tables=Math.ceil(people/10);
@@ -896,10 +905,37 @@ const root=parentElement.querySelector('#calderon-design');
     }
   }
   function renderEnvelopes(){
-    const week=weekDates();root.querySelector('#oc-week-range').textContent='Sobres de la semana del '+dateLabel(week.start)+'. Próximos turnos: semana del '+dateLabel(week.next)+'.';
+    const week=envelopeWeek();
+    clearTimeout(envelopeRolloverTimer);
+    if(Number.isFinite(week.rolloverDelay)){
+      envelopeRolloverTimer=setTimeout(()=>{
+        if(root.isConnected&&!root.querySelector('[data-oc-panel=pagos]').hidden)renderEnvelopes();
+      },Math.max(week.rolloverDelay+50,50));
+    }
+    const readyFilter=root.querySelector('#oc-ready-only');
+    if(displayedEnvelopeWeek!==week.start){
+      readyFilter.checked=false;
+      root.querySelector('#oc-prepare-result').textContent='';
+      root.querySelector('#oc-ready-pdf').hidden=true;
+      displayedEnvelopeWeek=week.start;
+    }
+    root.querySelector('#oc-week-range').textContent='Sobres de la semana del '+dateLabel(week.start)+'. Próximos turnos: semana del '+dateLabel(week.next)+'.';
     const host=root.querySelector('#oc-casino-envelopes');const opened=new Set([...host.querySelectorAll('details[data-envelope-casino][open]')].map(d=>d.dataset.envelopeCasino));const first=!host.children.length;host.replaceChildren();
-    const readyOnly=root.querySelector('#oc-ready-only').checked;
-    const envelopes=envelopeRows(true).filter(e=>e.deliveryEvent&&(!readyOnly||(e.ready&&e.amount>0)))
+    const prepared=envelopesPreparedWeek?envelopesPreparedWeek===week.start:preparedEnvelopes?.some(row=>row.week===week.start);
+    const empty=root.querySelector('#oc-envelopes-empty');
+    root.querySelector('#oc-export-labels').hidden=!prepared;
+    root.querySelector('#oc-only-notify-panel').hidden=!prepared;
+    root.querySelector('.oc-envelope-controls').querySelector('label').hidden=!prepared;
+    root.querySelector('.oc-envelopes-subheading').hidden=!prepared;
+    root.querySelector('#oc-envelopes-note').hidden=!prepared;
+    root.querySelector('#oc-envelopes-demo').hidden=true;
+    if(!prepared){
+      empty.hidden=false;
+      empty.textContent='La lista de esta semana está vacía. Pulsa «Preparar sobres de esta semana» para empezar.';
+      return;
+    }
+    const readyOnly=readyFilter.checked;
+    const envelopes=envelopeRows(week).filter(e=>e.deliveryEvent&&(!readyOnly||(e.ready&&e.amount>0)))
       .sort((a,b)=>(a.delivery+a.deliveryEvent.endTime).localeCompare(b.delivery+b.deliveryEvent.endTime)||a.person.name.localeCompare(b.person.name,'es'));
     states.forEach(state=>{
       const group=envelopes.filter(e=>e.deliveryCasinoId===state.id);const subtotal=group.reduce((sum,e)=>sum+e.amount,0);const section=document.createElement('details');section.className='oc-casino-envelopes';section.dataset.envelopeCasino=String(state.id);section.open=opened.has(String(state.id))||(first&&group.length>0);
@@ -928,23 +964,22 @@ const root=parentElement.querySelector('#calderon-design');
         });table.append(body);section.append(table);
       }host.append(section);
     });
-    root.querySelector('#oc-envelopes-demo').hidden=true;
     const unsettled=envelopes.filter(e=>e.amount>0);
     root.querySelector('#oc-envelopes-count').textContent=unsettled.length+' sobres pendientes';
     root.querySelector('#oc-envelopes-total').textContent='Total pendiente: '+currency(unsettled.reduce((sum,e)=>sum+e.amount,0));
-    const empty=root.querySelector('#oc-envelopes-empty');empty.hidden=envelopes.length>0;
+    empty.hidden=envelopes.length>0;
     empty.textContent=readyOnly?'Todavía no hay sobres listos para entregar.':'No hay sobres por preparar. Asigna el personal y prepara la semana.';
     root.querySelector('#oc-envelopes-note').textContent='Prepara los sobres antes de los eventos. La entrega es al terminar el último turno de cada persona. Marca el evento como realizado al terminar. Si alguien falta, cambia el personal antes de cerrarlo.';
-    renderOnlyNotices();
+    renderOnlyNotices(week);
   }
-  function onlyNoticeRows(){
-    return envelopeRows().filter(e=>!e.jobs.length&&e.future.length);
+  function onlyNoticeRows(week){
+    return envelopeRows(week).filter(e=>!e.jobs.length&&e.future.length);
   }
   function renderNoticeList(host,rows){
     host.replaceChildren();if(!rows.length){host.textContent='No hay personal por avisar. Primero prepara la asignación; si falta algún rol, corrígelo en Personal.';return;}
     rows.forEach(e=>{const row=document.createElement('div');row.className='oc-payment-row';const name=document.createElement('strong');name.textContent=e.person.name;row.append(name);e.future.forEach(n=>{const when=document.createElement('p');when.textContent=n.name+' · '+staffNotice(n);row.append(when);});host.append(row);});
   }
-  function renderOnlyNotices(){const rows=onlyNoticeRows();root.querySelector('#oc-only-notify-panel summary').textContent='Sólo avisar · '+rows.length+' personas';renderNoticeList(root.querySelector('#oc-only-notify-list'),rows);}
+  function renderOnlyNotices(week){const rows=onlyNoticeRows(week);root.querySelector('#oc-only-notify-panel summary').textContent='Sólo avisar · '+rows.length+' personas';renderNoticeList(root.querySelector('#oc-only-notify-list'),rows);}
   function renderStaffTools(){
     renderReplacement();const rows=onlyNoticeRows();root.querySelector('#oc-notify-panel summary').textContent='Personal por avisar · '+rows.length+' personas';renderNoticeList(root.querySelector('#oc-notify-list'),rows);
   }

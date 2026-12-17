@@ -80,7 +80,7 @@ def envelope_pdf(data, reference=None):
     else:
         from backend import payment_envelopes, CASINOS
     labels=[]
-    for row in payment_envelopes(data,reference,include_previous=True):
+    for row in payment_envelopes(data,reference):
         if not row['amount']: continue
         p=row['person']; next_events=row['upcoming'][:1]
         labels.append(dict(nombre=p['name'],puesto=p['role'],casino=CASINOS[row['deliveryCasinoId']-1],viernes=row['delivery']+' '+hour_label(row['deliveryEvent']['endTime']),total=row['amount'],ready=row['ready'],

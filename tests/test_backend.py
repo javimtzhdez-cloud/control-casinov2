@@ -108,6 +108,18 @@ def test_week_is_monday_to_sunday():
     assert len(envelopes(fixture_state(),'2026-11-24'))==40
 
 
+def test_new_week_requires_preparation_and_its_pdf_excludes_old_balances():
+    data=remember_prepared_envelopes(prepare_envelopes(envelope_demo_data(),ENVELOPE_DEMO_DAY),ENVELOPE_DEMO_DAY)
+    assert envelopes_are_prepared(data,ENVELOPE_DEMO_DAY)
+    monday='2026-12-07'
+    assert not envelopes_are_prepared(data,monday)
+    assert any(row['amount'] for row in payment_envelopes(data,monday,include_previous=True) if row['week']!=monday)
+    new_week=validate(remember_prepared_envelopes(data,monday),now=ENVELOPE_DEMO_DAY)
+    assert envelopes_are_prepared(new_week,monday)
+    content=''.join(page.extract_text() for page in PdfReader(BytesIO(envelope_pdf(new_week,monday))).pages)
+    assert 'Semana 2' in content and 'Semana 1' not in content
+
+
 def event_on(day,start='20:00',casino=1,name='Evento'):
     end,hour=schedule(day,start)
     return dict(id=uid(),casinoId=casino,name=name,type='Boda',startDate=day,startTime=start,endDate=end,endTime=hour,details={},payments=[],completed=False,staffing=[])

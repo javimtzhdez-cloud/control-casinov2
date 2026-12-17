@@ -269,6 +269,11 @@ def validate(raw, now=None):
         if not isinstance(prepared,list) or len(prepared)>4000: raise ValueError('Preparación de sobres inválida.')
         out['preparedEnvelopes']=[{'personId':identifier(item['personId']),'week':iso(item['week']),
             'signature':text(item['signature'],3000)} for item in prepared]
+    if 'envelopesPreparedWeek' in raw:
+        week=iso(raw['envelopesPreparedWeek'])
+        if date.fromisoformat(week).weekday()!=0:
+            raise ValueError('Inicio de semana de sobres inválido.')
+        out['envelopesPreparedWeek']=week
     return out
 
 
@@ -744,8 +749,14 @@ def remember_prepared_envelopes(data, reference=None):
         notice=[next_event[key] for key in ('id','startDate','startTime','casinoId','assignedRole')] if next_event else None
         signature=json.dumps([jobs,notice],ensure_ascii=False,separators=(',',':'))
         saved.append({'personId':row['person']['id'],'week':row['week'],'signature':signature})
-    if not saved and 'preparedEnvelopes' not in data: return data
-    return {**data,'preparedEnvelopes':saved}
+    return {**data,'preparedEnvelopes':saved,'envelopesPreparedWeek':str(start)}
+
+
+def envelopes_are_prepared(data, reference=None):
+    week=str(week_window(reference)[0])
+    if 'envelopesPreparedWeek' in data:
+        return data['envelopesPreparedWeek']==week
+    return any(item['week']==week for item in data.get('preparedEnvelopes',[]))
 
 
 def deliver_envelope(snapshot, person_id, week, reference=None):

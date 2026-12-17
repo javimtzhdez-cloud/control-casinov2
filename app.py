@@ -327,7 +327,7 @@ if command and command.get('id')!=st.session_state.get('last_request'):
         if kind=='save':
             draft=command.get('snapshot')
             if not isinstance(draft,dict): raise ValueError('Datos inválidos.')
-            managed_keys={'payRates','archiveEnabled'}
+            managed_keys={'payRates','archiveEnabled','envelopesPreparedWeek'}
             draft={key:value for key,value in draft.items() if key not in managed_keys}
             draft.update({key:snapshot[key] for key in managed_keys if key in snapshot})
             snapshot,revision=store.save(draft,base,request_id,actor)
@@ -384,8 +384,11 @@ if command and command.get('id')!=st.session_state.get('last_request'):
             reply.update(ok=True,message='Sobre marcado como entregado.')
         elif kind=='pdf':
             if base!=revision: raise Conflict('Actualiza los datos antes de preparar el PDF.')
+            if not rules.envelopes_are_prepared(snapshot):
+                raise ValueError('Primero prepara los sobres de esta semana.')
             pdf=envelope_pdf(snapshot)
-            reply.update(ok=True,message='PDF preparado. Pulsa Descargar PDF preparado.',pdf=base64.b64encode(pdf).decode(),filename='sobres_semana_'+str(week_window()[0])+'.pdf')
+            week=str(week_window()[0])
+            reply.update(ok=True,message='PDF preparado. Pulsa Descargar PDF preparado.',pdf=base64.b64encode(pdf).decode(),filename='sobres_semana_'+week+'.pdf',week=week)
         elif kind=='contract':
             if base!=revision: raise Conflict('Actualiza la ficha antes de descargar el contrato.')
             pdf=contract_pdf(snapshot,command.get('eventId'))
@@ -398,8 +401,6 @@ if command and command.get('id')!=st.session_state.get('last_request'):
     st.session_state['reply']=reply;st.session_state['last_request']=request_id;st.rerun()
 
 last_pdf=st.session_state.get('reply',{})
-if last_pdf.get('pdf'):
-    st.download_button('Descargar etiquetas PDF',base64.b64decode(last_pdf['pdf']),file_name=last_pdf['filename'],mime='application/pdf')
 if last_pdf.get('contractPdf'):
     st.download_button('Descargar contrato PDF',base64.b64decode(last_pdf['contractPdf']),file_name=last_pdf['filename'],mime='application/pdf')
 
