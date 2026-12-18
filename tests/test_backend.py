@@ -124,6 +124,46 @@ def event_on(day,start='20:00',casino=1,name='Evento'):
     end,hour=schedule(day,start)
     return dict(id=uid(),casinoId=casino,name=name,type='Boda',startDate=day,startTime=start,endDate=end,endTime=hour,details={},payments=[],completed=False,staffing=[])
 
+
+def test_envelope_block_crosses_monday_and_pays_after_each_persons_final_turn():
+    saturday,sunday,monday,tuesday,thursday=(
+        event_on(f'2026-12-{day}',name=name) for day,name in (
+            ('12','Sábado'),('13','Domingo'),('14','Lunes'),('15','Martes'),('17','Jueves')))
+    data=empty_state()
+    data['events']=[saturday,sunday,monday,tuesday,thursday]
+    data['personnel']=[
+        dict(id='grupo',name='Varios turnos',casino='Esmeralda',role='Baños'),
+        dict(id='solo',name='Un solo turno',casino='Esmeralda',role='Barra'),
+    ]
+    for person_id,role,events in (
+        ('grupo','Baños',[saturday,sunday,tuesday,thursday]),
+        ('solo','Barra',[saturday])):
+        for event in events:
+            data['assignments'].append(dict(id=uid(),personId=person_id,eventId=event['id'],role=role,payCents=25000))
+    period=envelope_period(data,'2026-12-12')
+    assert period==tuple(date(2026,12,day) for day in (12,16,17,18))
+    assert envelope_period(data,'2026-12-14')==period
+    assert envelope_period(data,'2026-12-16')==period  # El turno del martes termina de madrugada.
+    assert envelope_period(data,'2026-12-17')[0]==date(2026,12,17)
+    with simulation_clock('2026-12-13'):
+        saturday['completed']=True
+        data=remember_prepared_envelopes(validate(data),period=period)
+        rows={row['person']['id']:row for row in payment_envelopes(data,period=period)}
+        assert rows['grupo']['amount']==75000
+        assert rows['grupo']['deliveryEvent']['id']==tuesday['id']
+        assert rows['grupo']['next']['id']==thursday['id']
+        assert rows['solo']['ready'] and not rows['grupo']['ready']
+        with pytest.raises(ValueError,match='Confirma'):
+            deliver_envelope(data,'grupo','2026-12-12',period=period)
+        data=deliver_envelope(data,'solo','2026-12-12',period=period)
+    with simulation_clock('2026-12-16'):
+        for event in data['events']:
+            if event['id'] in {sunday['id'],tuesday['id']}:
+                event['completed']=True
+        paid=deliver_envelope(data,'grupo','2026-12-12',period=period)
+        assert sum(p['amount'] for p in paid['staffPayments'])==100000
+    assert not envelopes_are_prepared(paid,period=envelope_period(paid,'2026-12-17'))
+
 @pytest.mark.parametrize('second,allowed',[('08:59',False),('09:00',True),('09:01',True)])
 def test_cleaning_gap_across_midnight(second,allowed):
     s=empty_state();s['events']=[event_on('2026-12-31','22:00'),event_on('2027-01-01',second)]

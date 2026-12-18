@@ -30,7 +30,7 @@ assert.equal(root.querySelector('#oc-ready-pdf').hidden,false);
 const readyFilter=root.querySelector('#oc-ready-only');readyFilter.checked=true;
 data={...data,today:'2026-12-07',now:'2026-12-07T00:00:00',reply:null};render();
 assert.equal(root.querySelectorAll('[data-envelope-person]').length,0);
-assert.match(root.querySelector('#oc-envelopes-empty').textContent,/Pulsa «Preparar sobres de esta semana»/);
+assert.match(root.querySelector('#oc-envelopes-empty').textContent,/Pulsa «Preparar sobres»/);
 assert.equal(root.querySelector('#oc-ready-pdf').hidden,true);
 assert.equal(readyFilter.checked,false);
 assert.deepEqual(data.snapshot,prepared);

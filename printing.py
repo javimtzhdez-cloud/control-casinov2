@@ -74,13 +74,13 @@ def make_pdf(envelopes, rows=5, margin_x=11.25, margin_y=36, gap_x=13.5, gap_y=0
 def hour_label(value):
     h,m=map(int,value.split(':'));return f"{h%12 or 12}:{m:02d} "+('a. m.' if h<12 else 'p. m.')
 
-def envelope_pdf(data, reference=None):
+def envelope_pdf(data, reference=None, *, period=None):
     if __package__:
         from .backend import payment_envelopes, CASINOS
     else:
         from backend import payment_envelopes, CASINOS
     labels=[]
-    for row in payment_envelopes(data,reference):
+    for row in payment_envelopes(data,reference,period=period):
         if not row['amount']: continue
         p=row['person']; next_events=row['upcoming'][:1]
         labels.append(dict(nombre=p['name'],puesto=p['role'],casino=CASINOS[row['deliveryCasinoId']-1],viernes=row['delivery']+' '+hour_label(row['deliveryEvent']['endTime']),total=row['amount'],ready=row['ready'],

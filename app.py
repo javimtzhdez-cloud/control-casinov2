@@ -15,8 +15,8 @@ from calderon_runtime import load_runtime
 ROOT=Path(__file__).resolve().parent
 runtime=load_runtime(ROOT)
 rules=runtime.backend
-today,empty_state,assign_auto,week_window=(
-    getattr(rules,name) for name in ('today','empty_state','assign_auto','week_window'))
+today,empty_state,assign_auto=(
+    getattr(rules,name) for name in ('today','empty_state','assign_auto'))
 MemoryStore,PostgresStore,Conflict=runtime.storage.MemoryStore,runtime.storage.PostgresStore,runtime.storage.Conflict
 envelope_pdf,contract_pdf=runtime.printing.envelope_pdf,runtime.printing.contract_pdf
 st.set_page_config(page_title='Organización Calderón',page_icon='🎟️',layout='wide',initial_sidebar_state='collapsed')
@@ -327,7 +327,7 @@ if command and command.get('id')!=st.session_state.get('last_request'):
         if kind=='save':
             draft=command.get('snapshot')
             if not isinstance(draft,dict): raise ValueError('Datos inválidos.')
-            managed_keys={'payRates','archiveEnabled','envelopesPreparedWeek'}
+            managed_keys={'payRates','archiveEnabled','envelopesPreparedWeek','envelopesPreparedBlock'}
             draft={key:value for key,value in draft.items() if key not in managed_keys}
             draft.update({key:snapshot[key] for key in managed_keys if key in snapshot})
             snapshot,revision=store.save(draft,base,request_id,actor)
@@ -365,30 +365,36 @@ if command and command.get('id')!=st.session_state.get('last_request'):
         elif kind in ['prepare_week','prepare_envelopes']:
             current,current_rev=store.read()
             if base!=current_rev: raise Conflict('Otra persona actualizó los datos. Pulsa Actualizar y vuelve a entrar a Sobres.')
-            prepared,next_warning=rules.prepare_envelopes_for_payment(current)
-            changed=rules.remember_prepared_envelopes(prepared)
+            period=rules.envelope_period(current)
+            if not period: raise ValueError('No hay eventos para preparar sobres.')
+            prepared,next_warning=rules.prepare_envelopes_for_payment(current,period=period)
+            changed=rules.remember_prepared_envelopes(prepared,period=period)
             if changed!=current: snapshot,revision=store.save(changed,base,request_id,actor)
-            rows=rules.payment_envelopes(changed)
+            rows=rules.payment_envelopes(changed,period=period)
             total=sum(bool(r['amount']) for r in rows)
             ready=sum(r['ready'] and bool(r['amount']) for r in rows)
             added=len(changed['assignments'])-len(current['assignments'])
             message=f'{total} sobres preparados · {ready} listos para entregar · {added} turnos nuevos. Confirma los eventos al terminar antes de pagar.'
             if next_warning:
-                message+=' Los turnos de la próxima semana quedaron pendientes. '+next_warning
+                message+=' Los turnos del siguiente bloque quedaron pendientes. '+next_warning
             reply.update(ok=True,message=message)
         elif kind=='deliver_envelope':
             current,current_rev=store.read()
             if base!=current_rev: raise Conflict('Otra persona actualizó los datos. Revisa el sobre antes de pagar.')
-            changed=rules.deliver_envelope(current,command.get('personId'),command.get('week'))
+            period=rules.envelope_period(current)
+            if not period or not rules.envelopes_are_prepared(current,period=period):
+                raise ValueError('Prepara los sobres del bloque actual antes de registrar la entrega.')
+            changed=rules.deliver_envelope(current,command.get('personId'),command.get('week'),period=period)
             snapshot,revision=store.save(changed,base,request_id,actor)
             reply.update(ok=True,message='Sobre marcado como entregado.')
         elif kind=='pdf':
             if base!=revision: raise Conflict('Actualiza los datos antes de preparar el PDF.')
-            if not rules.envelopes_are_prepared(snapshot):
-                raise ValueError('Primero prepara los sobres de esta semana.')
-            pdf=envelope_pdf(snapshot)
-            week=str(week_window()[0])
-            reply.update(ok=True,message='PDF preparado. Pulsa Descargar PDF preparado.',pdf=base64.b64encode(pdf).decode(),filename='sobres_semana_'+week+'.pdf',week=week)
+            period=rules.envelope_period(snapshot)
+            if not period or not rules.envelopes_are_prepared(snapshot,period=period):
+                raise ValueError('Primero prepara los sobres del bloque actual.')
+            pdf=envelope_pdf(snapshot,period=period)
+            start=str(period[0])
+            reply.update(ok=True,message='PDF preparado. Pulsa Descargar PDF preparado.',pdf=base64.b64encode(pdf).decode(),filename='sobres_'+start+'.pdf',week=start)
         elif kind=='contract':
             if base!=revision: raise Conflict('Actualiza la ficha antes de descargar el contrato.')
             pdf=contract_pdf(snapshot,command.get('eventId'))

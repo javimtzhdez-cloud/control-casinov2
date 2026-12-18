@@ -274,6 +274,8 @@ def validate(raw, now=None):
         if date.fromisoformat(week).weekday()!=0:
             raise ValueError('Inicio de semana de sobres inválido.')
         out['envelopesPreparedWeek']=week
+    if 'envelopesPreparedBlock' in raw:
+        out['envelopesPreparedBlock']=iso(raw['envelopesPreparedBlock'])
     return out
 
 
@@ -450,10 +452,42 @@ def week_window(reference=None):
     monday=reference-timedelta(days=reference.weekday())
     return monday,monday+timedelta(days=7),monday+timedelta(days=14)
 
-def prepare_week(snapshot,reference=None,week_offset=1,event_ids=None,preserve_existing=False,minimum_by_event=None,preserve_rates=False, *, runner_fallback=frozenset(), waived_runners=frozenset()):
+
+def envelope_blocks(data):
+    """Agrupa por fecha de inicio y conserva la madrugada en el bloque que la originó."""
+    starts={}
+    for event in data['events']:
+        day=date.fromisoformat(event['startDate'])
+        ends=date.fromisoformat(event['endDate'])
+        starts[day]=max(starts.get(day,day),ends)
+    blocks=[]
+    for day,through in sorted(starts.items()):
+        end=day+timedelta(days=1)
+        if blocks and blocks[-1][1]==day:
+            start,_,previous_through=blocks[-1]
+            blocks[-1]=(start,end,max(previous_through,through))
+        else:
+            blocks.append((day,end,through))
+    return blocks
+
+
+def envelope_period(data, reference=None):
+    """Devuelve los rangos semiabiertos del bloque vigente y del siguiente."""
+    reference=date.fromisoformat(reference) if isinstance(reference,str) else reference or today()
+    blocks=envelope_blocks(data)
+    for index,(start,end,through) in enumerate(blocks):
+        if through>=reference:
+            next_start,next_end,_=blocks[index+1] if index+1<len(blocks) else (end,end,end)
+            return start,end,next_start,next_end
+    return None
+
+
+def prepare_week(snapshot,reference=None,week_offset=1,event_ids=None,preserve_existing=False,minimum_by_event=None,preserve_rates=False, *, runner_fallback=frozenset(), waived_runners=frozenset(), event_window=None):
     """Completa planes de la próxima semana sin duplicar; todo o ningún cambio."""
     data=deepcopy(snapshot);monday,_,_=week_window(reference)
     start=monday+timedelta(days=7*week_offset);end=start+timedelta(days=7)
+    if event_window is not None:
+        start,end=event_window
     events=sorted([e for e in data['events'] if str(start)<=e['startDate']<str(end) and not e['completed'] and (event_ids is None or str(e['id']) in event_ids)],key=lambda e:(e['startDate'],e['startTime'],e['casinoId']))
     duties=[(event,need) for event in events for need in event.get('staffing',[])]
     if minimum_by_event is not None:
@@ -494,12 +528,14 @@ def prepare_week(snapshot,reference=None,week_offset=1,event_ids=None,preserve_e
             except ValueError as error: raise ValueError(f"{event['name']} ({event['startDate']}): {error} No se guardó ningún cambio semanal.") from error
     return validate(data)
 
-def prepare_envelopes(snapshot,reference=None, *, current_week_only=False):
+def prepare_envelopes(snapshot,reference=None, *, current_week_only=False, period=None):
     """Exige puestos mínimos y reparte meseros sin exceder tres mesas por persona."""
-    original=validate(snapshot);_,start,end=week_window(reference)
+    original=validate(snapshot)
+    week_start,boundary,following=week_window(reference)
+    current_start,current_end,next_start,next_end=period or (week_start,boundary,boundary,following)
     reference=date.fromisoformat(reference) if isinstance(reference,str) else reference or today()
-    limit=start if current_week_only else end
-    targets=[e for e in original['events'] if str(reference)<=e['startDate']<str(limit) and not e['completed'] and e['details'].get('staffingMode')!='none']
+    limit=current_end if current_week_only else next_end
+    targets=[e for e in original['events'] if str(max(reference,current_start))<=e['startDate']<str(limit) and not e['completed'] and e['details'].get('staffingMode')!='none']
     people={str(p['id']):p for p in original['personnel']}
     rates=staff_pay_rates(original)
     requirements={};plans={}
@@ -526,7 +562,7 @@ def prepare_envelopes(snapshot,reference=None, *, current_week_only=False):
             elif role in {'Garrotero','Cocina'} or (role=='Barra' and event['casinoId'] in (3,4)): count=max(req[role],existing)
             elif role=='DJ' and not req['DJ']: count=existing
             else: count=max(req.get(role,0),need.get('count',default_count))
-            if event['startDate']<str(start):
+            if event['startDate']<str(current_end):
                 count=max(count,existing)
             plan.append({'role':role,'count':count,'payCents':rates[role]})
         plans[event['id']]=plan
@@ -547,12 +583,12 @@ def prepare_envelopes(snapshot,reference=None, *, current_week_only=False):
                 existing=sum(str(a['eventId'])==str(event['id']) and a.get('role',people[str(a['personId'])]['role'])=='Mesero' for a in original['assignments'])
                 req=requirements[event['id']]
                 count=req['minimumWaiters'] if event['startDate'] in trimmed else max(req['minimumWaiters'],min(existing,req['preferredWaiters']))
-                if event['startDate']<str(start): count=max(count,existing)
+                if event['startDate']<str(current_end): count=max(count,existing)
                 next(n for n in event['staffing'] if n['role']=='Mesero')['count']=count
         try:
             ids={str(e['id']) for e in targets}
-            data=prepare_week(data,reference,week_offset=0,event_ids=ids,preserve_existing=True,minimum_by_event=requirements,runner_fallback=runner_fallback,waived_runners=waived_runners)
-            data=prepare_week(data,reference,event_ids=ids,minimum_by_event=requirements,preserve_rates=True,runner_fallback=runner_fallback,waived_runners=waived_runners)
+            data=prepare_week(data,reference,event_ids=ids,preserve_existing=True,minimum_by_event=requirements,runner_fallback=runner_fallback,waived_runners=waived_runners,event_window=(current_start,current_end))
+            data=prepare_week(data,reference,event_ids=ids,minimum_by_event=requirements,preserve_rates=True,runner_fallback=runner_fallback,waived_runners=waived_runners,event_window=(next_start,next_end))
             break
         except ValueError as error:
             cause=error
@@ -632,19 +668,19 @@ def prepare_envelopes(snapshot,reference=None, *, current_week_only=False):
                 except InsufficientStaff: break
     return validate(data)
 
-def prepare_envelopes_for_payment(snapshot,reference=None):
-    """Prepara los sobres de esta semana aunque el próximo equipo quede pendiente."""
+def prepare_envelopes_for_payment(snapshot,reference=None, *, period=None):
+    """Prepara los sobres del periodo aunque el próximo equipo quede pendiente."""
     try:
-        return prepare_envelopes(snapshot,reference),None
+        return prepare_envelopes(snapshot,reference,period=period),None
     except ValueError as error:
-        _,next_week,following_week=week_window(reference)
+        next_week,following_week=period[2:] if period else week_window(reference)[1:]
         has_future_team=any(str(next_week)<=event['startDate']<str(following_week)
                             and not event.get('completed')
                             and event.get('details',{}).get('staffingMode')!='none'
                             for event in snapshot['events'])
         if not has_future_team:
             raise
-        current=prepare_envelopes(snapshot,reference,current_week_only=True)
+        current=prepare_envelopes(snapshot,reference,current_week_only=True,period=period)
         warning=str(error).removesuffix(' No se guardó ningún cambio semanal.')
         return current,warning
 
@@ -669,16 +705,17 @@ def weekly_notices(data,reference=None):
             rows.append({**row,'upcoming':upcoming,'next':upcoming[0]})
     return rows
 
-def envelopes(data,reference=None):
+def envelopes(data,reference=None, *, period=None):
     reference=date.fromisoformat(reference) if isinstance(reference,str) else reference or today()
-    start,next_start,next_end=week_window(reference)
+    week_start,boundary,following=week_window(reference)
+    start,end,next_start,next_end=period or (week_start,boundary,boundary,following)
     events={str(e['id']):e for e in data['events']};result=[]
     for person in sorted(data['personnel'],key=lambda p:(CASINOS.index(p['casino']),p['name'].casefold())):
         jobs=[];upcoming=[];this_week=[]
         for a in data['assignments']:
             if str(a['personId'])!=str(person['id']): continue
             e=events[str(a['eventId'])]
-            if str(start)<=e['startDate']<str(next_start):
+            if str(start)<=e['startDate']<str(end):
                 this_week.append(e)
                 if e['completed'] and a.get('attended',True):
                     amount=PAY_RATES.get(a.get('role',person['role']),a['payCents'])
@@ -698,21 +735,21 @@ def envelopes(data,reference=None):
             result.append({'person':person,'amount':sum(j['balance'] for j in jobs),'jobs':jobs,'eventCount':len(jobs),'next':upcoming[0] if upcoming else None,'upcoming':upcoming,'delivery':last['endDate'] if last else None,'deliveryEvent':last,'deliveryCasinoId':last['casinoId'] if last else None,'masters':masters})
     return result
 
-def payment_envelopes(data, reference=None, include_previous=False):
+def payment_envelopes(data, reference=None, include_previous=False, *, period=None):
     """Vista de preparación y entrega. El saldo usa la paga guardada de cada turno."""
-    start,_,_=week_window(reference)
+    start=period[0] if period else week_window(reference)[0]
     events={e['id']:e for e in data['events']}
     paid={}
     for payment in data['staffPayments']:
         key=payment['assignmentId']
         paid[key]=paid.get(key,0)+payment['amount']
     weeks=[start]
-    if include_previous:
+    if include_previous and not period:
         weeks.insert(0,start-timedelta(days=7))
     rows=[]
     for week in weeks:
-        end=week+timedelta(days=7)
-        for row in envelopes(data,week):
+        end=period[1] if period else week+timedelta(days=7)
+        for row in envelopes(data,week,period=period):
             jobs=[]
             absent=False
             for assignment in data['assignments']:
@@ -736,11 +773,11 @@ def payment_envelopes(data, reference=None, include_previous=False):
     return sorted(rows,key=lambda row:(row['delivery'],row['deliveryEvent']['endTime'],row['person']['name'].casefold()))
 
 
-def remember_prepared_envelopes(data, reference=None):
-    start,_,_=week_window(reference)
+def remember_prepared_envelopes(data, reference=None, *, period=None):
+    start=period[0] if period else week_window(reference)[0]
     previous=str(start-timedelta(days=7))
-    saved=[item for item in data.get('preparedEnvelopes',[]) if item['week']==previous]
-    for row in payment_envelopes(data,reference):
+    saved=[] if period else [item for item in data.get('preparedEnvelopes',[]) if item['week']==previous]
+    for row in payment_envelopes(data,reference,period=period):
         if not row['amount']: continue
         jobs=[[j['assignment']['id'],j['assignment']['role'],j['balance'],
                j['event']['endDate'],j['event']['endTime'],j['event']['casinoId']] for j in row['jobs']]
@@ -749,21 +786,28 @@ def remember_prepared_envelopes(data, reference=None):
         notice=[next_event[key] for key in ('id','startDate','startTime','casinoId','assignedRole')] if next_event else None
         signature=json.dumps([jobs,notice],ensure_ascii=False,separators=(',',':'))
         saved.append({'personId':row['person']['id'],'week':row['week'],'signature':signature})
-    return {**data,'preparedEnvelopes':saved,'envelopesPreparedWeek':str(start)}
+    key='envelopesPreparedBlock' if period else 'envelopesPreparedWeek'
+    return {**data,'preparedEnvelopes':saved,key:str(start)}
 
 
-def envelopes_are_prepared(data, reference=None):
+def envelopes_are_prepared(data, reference=None, *, period=None):
+    if period:
+        if 'envelopesPreparedBlock' in data:
+            return data['envelopesPreparedBlock']==str(period[0])
+        # A previously prepared calendar week cannot confirm a cross-week block.
+        monday,boundary,_=week_window(period[0])
+        return period[1]<=boundary and envelopes_are_prepared(data,monday)
     week=str(week_window(reference)[0])
     if 'envelopesPreparedWeek' in data:
         return data['envelopesPreparedWeek']==week
     return any(item['week']==week for item in data.get('preparedEnvelopes',[]))
 
 
-def deliver_envelope(snapshot, person_id, week, reference=None):
+def deliver_envelope(snapshot, person_id, week, reference=None, *, period=None):
     data=validate(snapshot)
     reference=reference or today()
     week=iso(week)
-    row=next((row for row in payment_envelopes(data,reference,include_previous=True)
+    row=next((row for row in payment_envelopes(data,reference,include_previous=True,period=period)
         if row['person']['id']==identifier(person_id) and row['week']==week),None)
     if not row or not row['amount']: raise ValueError('El sobre ya se entregó o no tiene saldo.')
     if not row['ready']: raise ValueError('Confirma los eventos trabajados antes de entregar el sobre.')
